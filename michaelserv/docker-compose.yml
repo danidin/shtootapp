@@ -1,0 +1,23 @@
+# Single-box deployment: partzoof + ozen + Caddy on michaelserv7.
+# Reuses the OCI compose files; the *.override.yml files adapt them to one host.
+include:
+  - path:
+      - ../partzoof/docker-compose.yml
+      - ./partzoof.override.yml
+  - path:
+      - ../ozen/docker-compose.yml
+      - ./ozen.override.yml
+
+services:
+  caddy:
+    image: caddy:2.8.4
+    restart: unless-stopped
+    # 443 only: host port 80 is taken on michaelserv7; certs use TLS-ALPN-01 (see Caddyfile)
+    ports:
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  caddy-data:

@@ -1,0 +1,9 @@
+# Kafka/ZooKeeper are reached only over the compose network; nothing is published on the host.
+services:
+  zookeeper:
+    ports: !reset []
+
+  kafka:
+    ports: !reset []
+    environment:
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092

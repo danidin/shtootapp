@@ -15,12 +15,15 @@ if [[ ! -f "$HOSTS_FILE" ]]; then
 fi
 source "$HOSTS_FILE"
 
-: "${BASTION_OCID:?BASTION_OCID not set in hosts.conf}"
-: "${OCI_REGION:?OCI_REGION not set in hosts.conf}"
-: "${OZEN_IP:?OZEN_IP not set in hosts.conf}"
-: "${PARTZOOF_IP:?PARTZOOF_IP not set in hosts.conf}"
+BASTION_HOST=""
+require_oci() {
+  : "${BASTION_OCID:?BASTION_OCID not set in hosts.conf}"
+  : "${OCI_REGION:?OCI_REGION not set in hosts.conf}"
+  : "${OZEN_IP:?OZEN_IP not set in hosts.conf}"
+  : "${PARTZOOF_IP:?PARTZOOF_IP not set in hosts.conf}"
+  BASTION_HOST="host.bastion.${OCI_REGION}.oci.oraclecloud.com"
+}
 
-BASTION_HOST="host.bastion.${OCI_REGION}.oci.oraclecloud.com"
 SESSIONS=()
 SESSION_ID=""
 TUNNEL_PID=""
@@ -165,12 +168,31 @@ deploy_partzoof() {
   echo "==> partzoof deployed."
 }
 
+# Single box running partzoof + ozen + Caddy (see michaelserv/docker-compose.yml)
+deploy_michaelserv() {
+  : "${MICHAELSERV_SSH:?MICHAELSERV_SSH not set in hosts.conf}"
+  : "${MICHAELSERV_PORT:?MICHAELSERV_PORT not set in hosts.conf}"
+  : "${MICHAELSERV_KEY:?MICHAELSERV_KEY not set in hosts.conf}"
+  echo "==> Deploying michaelserv..."
+  # One SSH connection for the whole deploy: the box requires an authenticator code per login.
+  tar -czf - -C "$SCRIPT_DIR" \
+    --exclude=node_modules \
+    --exclude='.git' \
+    ozen partzoof michaelserv \
+    | ssh -p "$MICHAELSERV_PORT" -i "$MICHAELSERV_KEY" "$MICHAELSERV_SSH" \
+      "rm -rf ~/shtoot/ozen ~/shtoot/partzoof ~/shtoot/michaelserv && mkdir -p ~/shtoot \
+       && tar -xzf - -C ~/shtoot \
+       && cd ~/shtoot/michaelserv && docker compose up -d --build"
+  echo "==> michaelserv deployed."
+}
+
 case "$TARGET" in
-  ozen)      deploy_ozen ;;
-  partzoof)  deploy_partzoof ;;
-  all)       deploy_partzoof && deploy_ozen ;;
+  ozen)        require_oci && deploy_ozen ;;
+  partzoof)    require_oci && deploy_partzoof ;;
+  all)         require_oci && deploy_partzoof && deploy_ozen ;;
+  michaelserv) deploy_michaelserv ;;
   *)
-    echo "Usage: $0 [ozen|partzoof|all]"
+    echo "Usage: $0 [ozen|partzoof|all|michaelserv]"
     exit 1
     ;;
 esac

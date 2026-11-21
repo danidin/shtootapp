@@ -1,0 +1,7 @@
+# ozen talks to Kafka over the compose network; Caddy proxies to ozen:4000, so no host port.
+services:
+  ozen:
+    ports: !reset []
+    environment:
+      - KAFKA_BROKER=kafka:29092
+      - OZEN_HOST=api.shtoot.net

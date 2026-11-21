@@ -1,0 +1,9 @@
+api.shtoot.net {
+	# Host port 80 isn't available, so validate over 443 (TLS-ALPN-01) only.
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	reverse_proxy ozen:4000
+}
