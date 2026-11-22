@@ -1,16 +1,19 @@
-import { Kafka } from 'kafkajs';
+import confluentKafka from '@confluentinc/kafka-javascript';
 import { shtoots, eventBus, SHTOOT_ADDED } from './resolvers.js';
 import { Shtoot } from './entities.js';
 import { sendToTokens, isFcmReady } from './fcm.js';
 import { sendFcmTokenRemovedEvent } from './partzoof-producer.js';
 
-// Configure as needed:
+const { Kafka } = confluentKafka.KafkaJS;
+
 const kafka = new Kafka({
-  clientId: 'ozen-consumer',
-  brokers: [process.env.KAFKA_BROKER || ''],
-  retry: {
-    initialRetryTime: 300,
-    retries: 50
+  kafkaJS: {
+    clientId: 'ozen-consumer',
+    brokers: [process.env.KAFKA_BROKER || ''],
+    retry: {
+      initialRetryTime: 300,
+      retries: 50
+    }
   }
 });
 
@@ -59,10 +62,12 @@ export const pushShtootToRecipients = async (shtoot: Shtoot) => {
 };
 
 export const startKafkaConsumer = async () => {
-  const consumer = kafka.consumer({ groupId: `ozen-consumer-group-${Math.random()}` });
+  const consumer = kafka.consumer({
+    kafkaJS: { groupId: `ozen-consumer-group-${Math.random()}`, fromBeginning: true }
+  });
 
   await consumer.connect();
-  await consumer.subscribe({ topic, fromBeginning: true });
+  await consumer.subscribe({ topic });
 
   await consumer.run({
     eachMessage: async ({ message }) => {

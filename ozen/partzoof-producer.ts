@@ -1,12 +1,16 @@
-import { Kafka } from 'kafkajs';
+import confluentKafka from '@confluentinc/kafka-javascript';
 import { Shtoot } from './entities.js';
 
+const { Kafka } = confluentKafka.KafkaJS;
+
 const kafka = new Kafka({
-  clientId: 'ozen-producer',
-  brokers: [process.env.KAFKA_BROKER || ''],
-  retry: {
-    initialRetryTime: 300,
-    retries: 50
+  kafkaJS: {
+    clientId: 'ozen-producer',
+    brokers: [process.env.KAFKA_BROKER || ''],
+    retry: {
+      initialRetryTime: 300,
+      retries: 50
+    }
   }
 });
 
