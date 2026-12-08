@@ -80,7 +80,7 @@
         } catch (e) {
           console.error('[shtoot-login] signIn failed:', e && e.message || e, 'code:', e && e.code, 'full:', JSON.stringify(e));
           btn.disabled = false;
-          errEl.textContent = (e && e.message) || String(e);
+          errEl.textContent = ((e && e.message) || String(e)) + (e && e.code ? ' (code ' + e.code + ')' : '');
         }
       };
     </script>

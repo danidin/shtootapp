@@ -14,6 +14,22 @@
       },
       "oauth_client": [
         {
+          "client_id": "569147176090-o0ha0e1144k1g02ra7gdmbiotldi92ia.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "net.shtoot.app",
+            "certificate_hash": "b34bb290922b9c6835981fafbba9acee5f000a77"
+          }
+        },
+        {
+          "client_id": "569147176090-vm766t0rnm325kpct2cejbffkvpeb2pg.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "net.shtoot.app",
+            "certificate_hash": "69376ad91a197d6c0fc837d0f30c74d94afc8c68"
+          }
+        },
+        {
           "client_id": "569147176090-4t128vkfk1ki84qbf272ghjifbknvaas.apps.googleusercontent.com",
           "client_type": 3
         }

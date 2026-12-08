@@ -19,8 +19,8 @@ These stop the upload from being accepted, or stop the app from working once ins
 
 ### 1.1 Target SDK
 `variables.gradle` targets **API 34**. Play requires new apps to target the API level released in roughly the last year. As of late 2026 that is **API 36** (check the current requirement in Play Console → Policy status before starting).
-- [ ] Upgrade Capacitor 6 → 8 (Capacitor 8 targets API 36; Capacitor 7 targets 35). Use `npx cap migrate` for each major version, then re-run `npm run sync`.
-- [ ] **Edge-to-edge** is enforced from API 35: the WebView will draw under the status and navigation bars. Add safe-area handling (`env(safe-area-inset-*)` in the peh CSS through `sync-peh.js`, or the `@capacitor/status-bar` overlay config). Test the header and the compose bar on a gesture-nav device.
+- [x] Upgrade Capacitor 6 → 8 (done: needs Node 22 via `nvm use 22` and JDK 21, set as `org.gradle.java.home` in `~/.gradle/gradle.properties`; the old google-auth plugin is installed with `--legacy-peer-deps`) (Capacitor 8 targets API 36; Capacitor 7 targets 35). Use `npx cap migrate` for each major version, then re-run `npm run sync`.
+- [x] **Edge-to-edge** (done: no change needed. peh's viewport has no `viewport-fit=cover`, so Capacitor 8's default `SystemBars.insetsHandling: native` keeps the WebView out from under the bars) is enforced from API 35: the WebView will draw under the status and navigation bars. Add safe-area handling (`env(safe-area-inset-*)` in the peh CSS through `sync-peh.js`, or the `@capacitor/status-bar` overlay config). Test the header and the compose bar on a gesture-nav device.
 - [ ] Bump `firebase-bom`, `androidx.*` and `minSdkVersion` to whatever Capacitor 8 requires (it's well above the current 22).
 
 ### 1.2 Google sign-in plugin
@@ -30,8 +30,8 @@ These stop the upload from being accepted, or stop the app from working once ins
 
 ### 1.3 Release signing and Play App Signing (most likely launch-day breakage)
 Play re-signs the app with **its own app signing key**. Google sign-in and Firebase check the SHA-1 of the installed APK, so a build installed from Play will fail to sign in (DEVELOPER_ERROR / code 10) unless that key is registered.
-- [ ] Generate an **upload keystore** (`keytool -genkey ... -alias upload`). Store it and its passwords outside the repo, with an offline backup.
-- [ ] Add a `signingConfigs.release` to `app/build.gradle` that reads from `~/.gradle/gradle.properties` or env vars. Never commit the keystore or passwords.
+- [x] Generate an **upload keystore** (`keytool -genkey ... -alias upload`). Store it and its passwords outside the repo, with an offline backup.
+- [x] Add a `signingConfigs.release` to `app/build.gradle` that reads from `~/.gradle/gradle.properties` or env vars. Never commit the keystore or passwords.
 - [ ] Enrol in Play App Signing (the default) when creating the app.
 - [ ] Register **three** SHA-1s (debug, upload, Play app signing; the last one is under Play Console → Setup → App signing):
   - Google Cloud Console → Android OAuth client(s) for `net.shtoot.app`
@@ -39,7 +39,7 @@ Play re-signs the app with **its own app signing key**. Google sign-in and Fireb
 - [ ] Re-download `google-services.json` after adding the fingerprints.
 
 ### 1.4 Release build
-- [ ] Add `"build:release": "npm run sync && cd android && ./gradlew bundleRelease"` to `android/package.json`. Play only accepts **AAB** (`app-release.aab`).
+- [x] Add `"build:release": "npm run sync && cd android && ./gradlew bundleRelease"` to `android/package.json`. Play only accepts **AAB** (`app-release.aab`).
 - [ ] Versioning: `versionCode` must increase on every upload. Derive it from a single source (e.g. `package.json` version or a git commit count) instead of hand-editing it.
 - [ ] Optional: turn on `minifyEnabled true` with keep rules for the Capacitor, Firebase and `net.shtoot.app.*` plugin classes. Not required for launch, so leave it off unless the build size matters.
 
