@@ -62,13 +62,22 @@ export async function initKeys(userID, baseApiUrl) {
   if (!stored) return null;
 
   // (Re-)publish public key — server may have restarted and lost in-memory map
-  await fetch(`${apiBase}/key`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: userID, publicKey: stored.publicKeyB64 }),
-  }).catch(() => {});
+  await publishPublicKey(userID, apiBase, stored.publicKeyB64);
 
   return stored;
+}
+
+// Resolves to the response, or null on a network error. ozen answers 403 when the
+// sign-in token is missing, expired or for another email.
+function publishPublicKey(userID, apiBase, publicKeyB64) {
+  return fetch(`${apiBase}/key`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${localStorage.getItem('jwt')}`,
+    },
+    body: JSON.stringify({ email: userID, publicKey: publicKeyB64 }),
+  }).catch(() => null);
 }
 
 // Generates a new key pair, stores it, and publishes it. Call only when the user
@@ -81,11 +90,9 @@ export async function createNewKey(userID, baseApiUrl) {
   const publicKeyB64 = arrayBufferToBase64(spki);
   const stored = { privateKey: keyPair.privateKey, publicKeyB64 };
   await dbPut(db, keyId(userID), stored);
-  await fetch(`${apiBase}/key`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: userID, publicKey: publicKeyB64 }),
-  }).catch(() => {});
+  const res = await publishPublicKey(userID, apiBase, publicKeyB64);
+  // The key is stored; initKeys publishes it after the user signs in again.
+  if (res && res.status === 403) throw new Error('unauthorized');
   return stored;
 }
 

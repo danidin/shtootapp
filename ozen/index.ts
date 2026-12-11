@@ -8,7 +8,7 @@ import { typeDefs } from './typeDefs.js';
 import { resolvers } from './resolvers.js';
 import { startKafkaConsumer, publicKeys } from './partzoof-consumer.js';
 import { startKafkaProducer, sendKeyCreatedEvent } from './partzoof-producer.js';
-import { decodeJwtResponse } from './auth.js';
+import { decodeJwtResponse, verifyGoogleEmail } from './auth.js';
 import { initFcm } from './fcm.js';
 
 const PROTOCOL = process.env.OZEN_PROTOCOL;
@@ -46,6 +46,10 @@ const startServer = async () => {
     const { email, publicKey } = req.body;
     if (!email || !publicKey) {
       return res.status(400).json({ error: 'email and publicKey required' });
+    }
+    const verifiedEmail = await verifyGoogleEmail(req.headers.authorization?.split(' ')[1]);
+    if (!verifiedEmail || verifiedEmail !== email) {
+      return res.status(403).json({ error: 'forbidden' });
     }
     publicKeys.set(email, publicKey);
     await sendKeyCreatedEvent(email, publicKey);

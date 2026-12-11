@@ -390,6 +390,12 @@ class ShtootPeh extends HTMLElement {
       this.cryptoKeys = await createNewKey(this.userID, this.apiUrl);
       this._hideKeySetup();
     } catch (e) {
+      if (e.message === 'unauthorized') {
+        // Sign-in token expired. The new key is stored and is published on the next load.
+        localStorage.setItem('jwt', '');
+        window.location = '/peh/login';
+        return;
+      }
       btn.disabled = false;
       btn.textContent = 'This is my first device';
     }

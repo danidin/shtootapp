@@ -23,8 +23,11 @@ client ─ 1st ─→ api1.shtoot.net ─→ Caddy ─→ ozen ─→ Kafka   (m
 
   Only `shtootapp-events` is ever mirrored, so events can't loop.
 - **ozen does the mirroring.** A small consumer reads `shtootapp-events` from the other side's Kafka and writes it to the
-  local `-remote` topic, keeping key, value and timestamp. It commits its offset only after the write. A repeated event
-  is harmless, because ozen already drops shtoots whose ID it has. MirrorMaker would do the same job but adds a JVM on
+  local `-remote` topic, keeping key, value and timestamp, and adds the source offset as a header. It doesn't use a
+  consumer group: on startup it reads the last event in local `-remote` and continues from the offset after its header
+  (from the start if `-remote` is empty). A consumer group's saved position would be deleted after 7 days without
+  activity (Kafka's default `offsets.retention.minutes`), and the whole history would be copied again. A repeated event
+  is still harmless to ozen's in-memory state (see the merge rules). MirrorMaker would do the same job but adds a JVM on
   each side.
 - **ozen reads both local topics** and writes new events only to `shtootapp-events`.
 - **`api.shtoot.net` stays on OCI** and michaelserv gets a new name (`api1.shtoot.net`, to be confirmed), so installed
@@ -38,11 +41,20 @@ Today ozen relies on one totally ordered topic. With two, events can arrive out 
 
 | Event | Rule |
 |---|---|
-| `shtoot-said` | Drop known IDs (exists). Keep the list sorted by timestamp, in ozen and in peh |
-| `key-created` | The latest timestamp wins, not the last to arrive |
-| `fcm-token-registered` / `-removed` | The latest timestamp per email + token wins |
+| `shtoot-said` | Drop known IDs, looked up in a `Set` (constant time) instead of `shtoots.some(...)`. Keep the list sorted by timestamp, in ozen and in peh |
+| `key-created` | Per email, the newest `message.timestamp` wins, not the last to arrive |
+| `fcm-token-registered` / `-removed` | Per email + token, the newest `message.timestamp` wins. Removals are remembered with their timestamp, so an older "registered" event arriving later doesn't add the token back. A removal without an email applies to the token under every email |
 
-Timestamps come from the side that created the event, so both machines need NTP.
+Today `partzoof-consumer.ts` ignores `message.timestamp` for keys and tokens.
+
+**Equal timestamps:** if the newest wins only by `>`, the first to arrive is kept. The two sides receive events in
+different orders, so they could end up with different values. Break ties by comparing the values (for a key, the
+larger `publicKey` string; for a token, removal beats registration), so both sides reach the same result.
+
+**`POST /key`** writes `publicKeys` directly (`ozen/index.ts`) without a timestamp. Remove that, and let the consumer
+apply the `key-created` event like any other.
+
+Timestamps come from the side that created the event (preserved when mirrored to `-remote`), so both machines need NTP.
 
 Push notifications need no change: only the ozen that receives the message sends them.
 
@@ -59,12 +71,22 @@ Push notifications need no change: only the ozen that receives the message sends
 4. **ozen mirror,** enabled by `REMOTE_KAFKA_BROKER`. It runs in the background and retries forever, so ozen starts and
    works normally when the other side is down.
 5. **michaelserv:** `api1.shtoot.net` in the Caddyfile and as a DNS CNAME to `michaelserv7.duckdns.org`. Set
-   `unhealthy_request_count` so Caddy returns 503 when overloaded. Each connected client holds a WebSocket, so this is
-   roughly a client limit.
+   `unhealthy_request_count` in Caddy's `reverse_proxy` so it returns 503 when overloaded. Each connected client holds a
+   WebSocket, so this is roughly a client limit — verify Caddy 2.8 doesn't drop already-open WebSockets when tripped, and
+   size the threshold for the number of sockets per tab (1 if `shtoot-space-selector` shares the socket, 2 otherwise).
 6. **peh:** one shared helper replaces the hardcoded URLs in `shtoot-peh.js`, `shtoot-user.js`,
    `shtoot-space-selector.js` and Android's `native-bridge.js`. It tries michaelserv's `/health` with a 2s timeout, then
-   uses OCI. It chooses again on every WebSocket reconnect and after a failed request. A failed send isn't retried
-   automatically, because the first attempt may have gone through. Add the file to `sync-peh.js`.
+   uses OCI. It chooses again on every WebSocket reconnect and after a failed request. Add the file to `sync-peh.js`.
+   - **Shared/reconnecting WebSocket:** `shtoot-space-selector.js` currently opens its own WebSocket with no reconnect
+     logic; either share one connection with `shtoot-peh.js` or give it the same failover and reconnect behavior.
+   - **Sends & retries:** a failed send isn't retried automatically while IDs are generated server-side in `ozen/resolvers.ts`,
+     because the first attempt may have gone through. Generating the `ID` on the client would make retries safe, but a
+     client could then reuse an ID that exists on the other side during a split, and the real message would be dropped
+     at merge. If that's done: accept only UUIDs, and remove duplicates by sender + ID, not ID alone.
+   - **Notifications & reconnect replay:** `shtoot-peh.js` currently compares server `shtoot.timestamp > this.connectedAt`
+     (browser `Date.now()`) for desktop notifications, and clears + re-decrypts `this.shtoots` on every WebSocket reconnect.
+     Track seen IDs (or suppress initial-replay notifications) so clock skew or post-split mirror catch-ups don't fire
+     backlog notifications or drop live ones, and avoid re-decrypting unchanged history when flapping between servers.
 7. **Android:** new version code and Play upload.
 
 Users notice nothing until step 6.
@@ -103,8 +125,12 @@ Users notice nothing until step 6.
      with any email is accepted. Verify the signature, issuer and audience (the web client ID).
    - `POST /key` (`ozen/index.ts`) doesn't check the caller at all. The verified email must match the email whose key is
      being set. Both callers must send the token: `peh/crypto.js` and `android/scripts/templates/native-crypto.js`.
-   - Plan for existing sessions: Google ID tokens expire after about an hour, and the app keeps one in `localStorage`.
-     Enforcing expiry would sign users out hourly unless the token is refreshed or ozen issues its own session token.
+   - **Session tokens instead of raw Google ID tokens:** Google ID tokens expire after about an hour, and the app keeps one
+     in `localStorage`. Enforcing expiry directly would sign users out hourly unless refreshed. Instead, add a login
+     exchange endpoint (e.g. `POST /auth`) that verifies the Google ID token once and issues an `ozen`-signed session JWT
+     using a secret shared between OCI and michaelserv, so sessions survive longer and work across failover.
+     Give the session JWT an expiry (e.g. 30 days), so a stolen one stops working. Keep the secret out of git: an
+     environment variable on both servers, set like the Firebase service account file.
    - Installed Android builds that don't send the token to `/key` can't publish keys until updated.
 2. Steps 1 and 2 above (merge rules, `/health`). They are safe to deploy on OCI alone.
 3. The rest of the steps, once the open questions are answered.
