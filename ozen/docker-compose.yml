@@ -13,7 +13,7 @@ services:
       - OZEN_WS_PROTOCOL=wss
       - FIREBASE_SERVICE_ACCOUNT_PATH=/secrets/firebase-sa.json
       # From ozen/.env (gitignored, copied by deploy.sh). Same value on every server.
-      - SESSION_SECRET=${SESSION_SECRET:?SESSION_SECRET missing: set it in ozen/.env}
+      - "SESSION_SECRET=${SESSION_SECRET:?SESSION_SECRET missing, set it in ozen/.env}"
     volumes:
       - ./shtootapp-firebase-adminsdk-fbsvc-e2602d4006.json:/secrets/firebase-sa.json:ro
     ports:

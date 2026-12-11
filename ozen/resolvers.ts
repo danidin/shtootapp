@@ -17,18 +17,19 @@ export const services: Service[] = [];
 
 const generateID = () => Math.random().toString(36).substring(2, 12);
 
+// A space is a comma-separated list of member emails; no space means public.
+// Compare whole entries: a substring match would let "anny@x.com" into a space of "danny@x.com".
+const canSee = (space: string | undefined, email: string | undefined) =>
+  !space || (!!email && space.split(',').map(m => m.trim()).includes(email));
+
 export const resolvers = {
   Query: {
     users: () => users,
     user: (_: any, { ID }: { ID: string }) => users.find(u => u.ID === ID),
-    shtoots: (_: any, __: any, context: { user?: { email: string } }) => {
-      const user = context.user;
-      if (user) {
-        return shtoots.filter(s => !s.space || s.space.includes(user.email));
-      }
-      return shtoots;
-    },
-    shtoot: (_: any, { ID }: { ID: string }) => shtoots.find(s => s.ID === ID),
+    shtoots: (_: any, __: any, context: { user?: { email: string } }) =>
+      shtoots.filter(s => canSee(s.space, context.user?.email)),
+    shtoot: (_: any, { ID }: { ID: string }, context: { user?: { email: string } }) =>
+      shtoots.find(s => s.ID === ID && canSee(s.space, context.user?.email)),
     services: () => services,
     service: (_: any, { ID }: { ID: string }) => services.find(s => s.ID === ID),
   },
@@ -41,7 +42,7 @@ export const resolvers = {
     // The `userID` argument is ignored: the sender is the signed-in user.
     createShtoot: async (_: any, { text, space }: { text: string, space?: string }, context: { user?: { email: string } }) => {
       if (!context.user) throw new GraphQLError('Authentication required', { extensions: { code: 'UNAUTHENTICATED' } });
-      if (space && !space.includes(context.user.email)) {
+      if (!canSee(space, context.user.email)) {
         throw new GraphQLError('You are not a member of this space', {
           extensions: { code: 'FORBIDDEN', http: { status: 403 } }
         });
@@ -73,10 +74,10 @@ export const resolvers = {
     shtootAdded: {
       subscribe: async function* (_: any, __: any, context: { user?: { email: string } }) {
         const user = context.user;
-        const queue: Shtoot[] = shtoots.filter(s => !s.space || (user && s.space.includes(user.email)));
+        const queue: Shtoot[] = shtoots.filter(s => canSee(s.space, user?.email));
 
         const handler = (shtoot: Shtoot) => {
-          if (!shtoot.space || (user && shtoot.space.includes(user.email))) {
+          if (canSee(shtoot.space, user?.email)) {
             queue.push(shtoot);
           }
         };
@@ -90,7 +91,7 @@ export const resolvers = {
             } else {
               await new Promise(resolve => {
                 const check = (shtoot: Shtoot) => {
-                  if (!shtoot.space || (user && shtoot.space.includes(user.email))) {
+                  if (canSee(shtoot.space, user?.email)) {
                     eventBus.off(SHTOOT_ADDED, check);
                     resolve(null);
                   }
