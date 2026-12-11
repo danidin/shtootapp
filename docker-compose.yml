@@ -46,6 +46,7 @@ services:
       - OZEN_HOST=localhost
       - OZEN_PORT=4000
       - OZEN_WS_PROTOCOL=ws
+      - SESSION_SECRET=local-development-only-not-a-real-secret
     ports:
       - "4000:4000"
     depends_on:

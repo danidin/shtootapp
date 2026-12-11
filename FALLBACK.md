@@ -120,18 +120,18 @@ Users notice nothing until step 6.
 
 ## Next steps
 
-1. **Fix authentication in ozen** before adding a second public server:
-   - `decodeJwtResponse` (`ozen/auth.ts`) only decodes the token. It never checks Google's signature, so a forged token
-     with any email is accepted. Verify the signature, issuer and audience (the web client ID).
-   - `POST /key` (`ozen/index.ts`) doesn't check the caller at all. The verified email must match the email whose key is
-     being set. Both callers must send the token: `peh/crypto.js` and `android/scripts/templates/native-crypto.js`.
-   - **Session tokens instead of raw Google ID tokens:** Google ID tokens expire after about an hour, and the app keeps one
-     in `localStorage`. Enforcing expiry directly would sign users out hourly unless refreshed. Instead, add a login
-     exchange endpoint (e.g. `POST /auth`) that verifies the Google ID token once and issues an `ozen`-signed session JWT
-     using a secret shared between OCI and michaelserv, so sessions survive longer and work across failover.
-     Give the session JWT an expiry (e.g. 30 days), so a stolen one stops working. Keep the secret out of git: an
-     environment variable on both servers, set like the Firebase service account file.
-   - Installed Android builds that don't send the token to `/key` can't publish keys until updated.
+1. **Deploy the authentication fix** (written 2026-12-12, not deployed yet):
+   - **How it works:** sign-in sends Google's ID token to `POST /auth`. ozen verifies it once (signature, issuer,
+     audience, expiry) and returns its own session token, valid 7 days (`ozen/auth.ts`). GraphQL, the WebSocket and
+     `POST /key` accept only that session token. `/key` also requires the session's email to match the key's email.
+     `createShtoot` takes the sender from the session, not from the client.
+   - **Responses:** every rejection is a plain 403 (GraphQL: `UNAUTHENTICATED`, WebSocket: close code 4403), which sends
+     the client back to the login page.
+   - **The secret:** `SESSION_SECRET` lives in `ozen/.env` (gitignored, copied by `deploy.sh`). It must be the same on
+     OCI and michaelserv. Changing it signs everyone out, which is also the way to revoke stolen sessions.
+   - **Deploy order:** ozen and the web frontend together, then Android version 6. Every signed-in user is sent to the
+     login page once. Installed Android builds can't sign in at all until updated, because they never call `/auth`.
+   - **Check:** `docker compose config` in `michaelserv/` shows `SESSION_SECRET`. ozen refuses to start without it.
 2. Steps 1 and 2 above (merge rules, `/health`). They are safe to deploy on OCI alone.
 3. The rest of the steps, once the open questions are answered.
 

@@ -75,7 +75,15 @@
           console.log('[shtoot-login] signIn returned:', JSON.stringify(result).slice(0, 200));
           const idToken = result && result.authentication && result.authentication.idToken;
           if (!idToken) throw new Error('No ID token returned from Google');
-          localStorage.setItem('jwt', idToken);
+          // Trade Google's ID token for an ozen session token (valid 7 days).
+          const res = await fetch('https://api.shtoot.net/auth', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ credential: idToken }),
+          });
+          const { token } = res.ok ? await res.json() : {};
+          if (!token) throw new Error('Sign-in was not accepted by the server');
+          localStorage.setItem('jwt', token);
           window.location = './index.html';
         } catch (e) {
           console.error('[shtoot-login] signIn failed:', e && e.message || e, 'code:', e && e.code, 'full:', JSON.stringify(e));

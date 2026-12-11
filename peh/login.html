@@ -8,28 +8,26 @@
     </script>
     <script src="https://accounts.google.com/gsi/client" async></script>
     <script>   
-      function handleCredentialResponse(response) {
-        const responsePayload = decodeJwtResponse(response.credential);
-    
-        console.log("ID: " + responsePayload.sub);
-        console.log('Full Name: ' + responsePayload.name);
-        console.log('Given Name: ' + responsePayload.given_name);
-        console.log('Family Name: ' + responsePayload.family_name);
-        console.log("Image URL: " + responsePayload.picture);
-        console.log("Email: " + responsePayload.email);
+      const isDev = new URLSearchParams(window.location.search).get('dev') === 'true';
+      const authUrl = isDev ? 'http://localhost:4000/auth' : 'https://api.shtoot.net/auth';
 
-        localStorage.setItem('jwt', response.credential);
-        window.location = '/peh'
-      }
-    
-      function decodeJwtResponse(token) {
-        let base64Url = token.split('.')[1];
-        let base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-        let jsonPayload = decodeURIComponent(atob(base64).split('').map(function(c) {
-            return '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2);
-        }).join(''));
-    
-        return JSON.parse(jsonPayload);
+      // Trades Google's ID token for an ozen session token (valid 7 days).
+      async function handleCredentialResponse(response) {
+        const errEl = document.getElementById('error');
+        errEl.textContent = '';
+        try {
+          const res = await fetch(authUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ credential: response.credential }),
+          });
+          const { token } = res.ok ? await res.json() : {};
+          if (!token) throw new Error();
+          localStorage.setItem('jwt', token);
+          window.location = '/peh'
+        } catch (_) {
+          errEl.textContent = 'Sign-in failed. Please try again.';
+        }
       }
     </script>
     
@@ -53,5 +51,6 @@
       data-locale="en-US"
       data-logo_alignment="left">
     </div>
+    <div id="error" style="color: #c00; margin-top: 12px;"></div>
   </body>
 </html>

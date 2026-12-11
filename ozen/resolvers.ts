@@ -38,13 +38,15 @@ export const resolvers = {
       users.push(user);
       return user;
     },
-    createShtoot: async (_: any, { userID, text, space }: { userID: string, text: string, space?: string }, context: { user?: { email: string } }) => {
-      if (space && (!context.user || !space.includes(context.user.email))) {
+    // The `userID` argument is ignored: the sender is the signed-in user.
+    createShtoot: async (_: any, { text, space }: { text: string, space?: string }, context: { user?: { email: string } }) => {
+      if (!context.user) throw new GraphQLError('Authentication required', { extensions: { code: 'UNAUTHENTICATED' } });
+      if (space && !space.includes(context.user.email)) {
         throw new GraphQLError('You are not a member of this space', {
           extensions: { code: 'FORBIDDEN', http: { status: 403 } }
         });
       }
-      const shtoot: Shtoot = { ID: generateID(), userID, text, timestamp: 0, space: space || '' };
+      const shtoot: Shtoot = { ID: generateID(), userID: context.user.email, text, timestamp: 0, space: space || '' };
       await sendShtootSaidEvent(shtoot);
       pushShtootToRecipients(shtoot).catch(err => {
         console.error('🦻 FCM push failed:', err);

@@ -321,6 +321,12 @@ class ShtootPeh extends HTMLElement {
       this.errorEl.textContent = 'WebSocket error';
     };
     this.ws.onclose = (e) => {
+      if (e.code === 4403) {
+        // ozen rejected the session (expired or invalid): sign in again.
+        localStorage.setItem('jwt', '');
+        window.location = '/peh/login';
+        return;
+      }
       this.errorEl.textContent = 'WebSocket closed: ' + (e.reason || e.code);
       this._scheduleReconnect();
     };

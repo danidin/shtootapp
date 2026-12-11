@@ -8,7 +8,7 @@ import { typeDefs } from './typeDefs.js';
 import { resolvers } from './resolvers.js';
 import { startKafkaConsumer, publicKeys } from './partzoof-consumer.js';
 import { startKafkaProducer, sendKeyCreatedEvent } from './partzoof-producer.js';
-import { decodeJwtResponse, verifyGoogleEmail } from './auth.js';
+import { createSession, verifySession, bearerToken } from './auth.js';
 import { initFcm } from './fcm.js';
 
 const PROTOCOL = process.env.OZEN_PROTOCOL;
@@ -47,13 +47,22 @@ const startServer = async () => {
     if (!email || !publicKey) {
       return res.status(400).json({ error: 'email and publicKey required' });
     }
-    const verifiedEmail = await verifyGoogleEmail(req.headers.authorization?.split(' ')[1]);
-    if (!verifiedEmail || verifiedEmail !== email) {
+    const user = await verifySession(bearerToken(req.headers.authorization));
+    if (!user || user.email !== email) {
       return res.status(403).json({ error: 'forbidden' });
     }
     publicKeys.set(email, publicKey);
     await sendKeyCreatedEvent(email, publicKey);
     res.json({ ok: true });
+  });
+
+  // Sign-in: trades a Google ID token for an ozen session token.
+  app.post('/auth', async (req: any, res: any) => {
+    const token = await createSession(req.body?.credential);
+    if (!token) {
+      return res.status(403).json({ error: 'forbidden' });
+    }
+    res.json({ token });
   });
 
   const schema = makeExecutableSchema({ typeDefs, resolvers });
@@ -74,14 +83,10 @@ const startServer = async () => {
         },
       },
     ],
-    context: ({ req }) => {
-      if (!req.headers.authorization) {
-        throw new AuthenticationError('Authentication required');
-      }
-      const token = req.headers.authorization.split(' ')[1];
-      const user = decodeJwtResponse(token);
+    context: async ({ req }) => {
+      const user = await verifySession(bearerToken(req.headers.authorization));
       if (!user) {
-        throw new AuthenticationError('Invalid token');
+        throw new AuthenticationError('Authentication required');
       }
       return { user };
     },
@@ -99,21 +104,9 @@ const startServer = async () => {
 
   useServer({
     schema,
-    onConnect: (ctx) => {
-      const auth = ctx.connectionParams?.Authorization;
-      const token = typeof auth === 'string' ? auth.split(' ')[1] : undefined;
-      const user = decodeJwtResponse(token);
-      if (!user) {
-        return false;
-      }
-      return true;
-    },
-    context: (ctx) => {
-      const auth = ctx.connectionParams?.Authorization;
-      const token = typeof auth === 'string' ? auth.split(' ')[1] : undefined;
-      const user = decodeJwtResponse(token);
-      return { user };
-    },
+    // Returning false closes the socket with 4403, which sends the client back to sign-in.
+    onConnect: async (ctx) => !!(await verifySession(bearerToken(ctx.connectionParams?.Authorization))),
+    context: async (ctx) => ({ user: await verifySession(bearerToken(ctx.connectionParams?.Authorization)) }),
   }, wsServer);
 
   httpServer.listen(PORT, () => {
