@@ -7,8 +7,7 @@
     "cleartext": false
   },
   "android": {
-    "allowMixedContent": false,
-    "captureInput": true
+    "allowMixedContent": false
   },
   "plugins": {
     "GoogleAuth": {
