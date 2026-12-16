@@ -1,0 +1,5 @@
+# meitar talks to Kafka over the compose network.
+services:
+  meitar:
+    environment:
+      - KAFKA_BROKER=kafka:29092

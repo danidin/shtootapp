@@ -1,5 +1,9 @@
 # Android FCM push notifications with native E2E decryption
 
+> Since 2026-12-16 push is sent by **meitar** (`meitar/`), not ozen: it consumes `shtoot-said` and `fcm-token-*` events
+> and holds the FCM tokens and the Firebase service account. ozen only turns `registerFcmToken` / `unregisterFcmToken`
+> into events. The ozen file references below are historical.
+
 ## Context
 
 When the Shtoot Android app is backgrounded, Android suspends the WebView. The WebSocket dies, no JS runs, and the existing `LocalNotifications` shim (`android/scripts/templates/native-bridge.js`) never fires — so users get nothing for messages received while the app is closed. This is already called out in `android/README.md:121-124` as needing FCM.

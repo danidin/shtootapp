@@ -7,6 +7,8 @@ Status (2026-12-16): plan. The box setup below was written 2025-11 and is not de
 - Shtoot is event-based microservices. **Partzoof (Kafka) is the one source of truth**; every service derives its state
   from Partzoof events and writes by sending events.
 - **ozen is the shtoots service** (CRUD, backup, RBAC for shtoots).
+- **meitar is the notifications service.** It consumes `shtoot-said` and `fcm-token-*` events and sends FCM pushes. It
+  has no inbound port.
 - **Where Partzoof runs, and how many brokers it has, is Partzoof's own concern.** Services only know its address. No
   service merges logs or replicates data. (An earlier plan, two Kafkas merged inside ozen, was dropped for breaking this.)
 
@@ -28,28 +30,30 @@ then can be retired.
 
 ### How it's built
 
-`partzoof/docker-compose.yml` and `ozen/docker-compose.yml` are unchanged and still drive the OCI deploys.
+`partzoof/docker-compose.yml`, `ozen/docker-compose.yml` and `meitar/docker-compose.yml` are unchanged and still drive the
+OCI deploys.
 `michaelserv/docker-compose.yml` `include:`s each of them, plus a small override file merged on top:
 
 | File | Purpose |
 |------|---------|
-| `michaelserv/docker-compose.yml` | Includes partzoof and ozen together with their overrides, and adds Caddy (the only service that publishes a port: 443. Host port 80 is taken on the box) |
+| `michaelserv/docker-compose.yml` | Includes partzoof, ozen and meitar together with their overrides, and adds Caddy (the only service that publishes a port: 443. Host port 80 is taken on the box) |
 | `michaelserv/partzoof.override.yml` | `ports: !reset []` on ZooKeeper and Kafka, and advertises EXTERNAL as `localhost` |
 | `michaelserv/ozen.override.yml` | `ports: !reset []`, `KAFKA_BROKER=kafka:29092`, `OZEN_HOST=api.shtoot.net` |
+| `michaelserv/meitar.override.yml` | `KAFKA_BROKER=kafka:29092` |
 | `michaelserv/Caddyfile` | `api.shtoot.net { reverse_proxy ozen:4000 }`, with Let's Encrypt validated over 443 only (TLS-ALPN-01, `disable_http_challenge`). There is no HTTP→HTTPS redirect, which is fine because clients only use `https`/`wss` |
 
 `!reset` is needed because Compose otherwise *appends* override `ports:` to the base file's list. Without it, Kafka
 (9092), ZooKeeper (2181) and ozen (4000) would be exposed on the home box. The containers reach each other over the
 project network (`kafka:29092`, `ozen:4000`). `include` resolves each base file relative to its own folder, so
-`build: .` and the Firebase SA mount in `ozen/` still work.
+`build: .` and the Firebase SA mount in `meitar/` still work.
 
 To check the merged result, run `cd michaelserv && docker compose config`. This needs Compose 2.24 or newer. It must show
 `SESSION_SECRET` (from `ozen/.env`); ozen refuses to start without it.
 
 ### `deploy.sh`
 
-`./deploy.sh michaelserv` copies `ozen/` (including the gitignored `.env` and Firebase SA file), `partzoof/` and
-`michaelserv/` to `~/shtoot/` on the box over one SSH connection, then runs `docker compose up -d --build` in
+`./deploy.sh michaelserv` copies `ozen/` (including the gitignored `.env`), `meitar/` (including the gitignored Firebase SA
+file), `partzoof/` and `michaelserv/` to `~/shtoot/` on the box over one SSH connection, then runs `docker compose up -d --build` in
 `~/shtoot/michaelserv`. The SSH details are in `hosts.conf` (gitignored): `MICHAELSERV_SSH`, `MICHAELSERV_PORT` and
 `MICHAELSERV_KEY`. The box asks for an authenticator code per login, so one prompt per deploy.
 
@@ -93,7 +97,7 @@ Kafka volumes moves it exactly, offsets and timestamps included.
 
 1. **A day before:** lower the `api` record's TTL to 600 s. Pass the pre-checks.
 2. **Create the volumes on michaelserv:** `./deploy.sh michaelserv`, then `docker compose stop` there.
-3. **Freeze OCI** (downtime starts): stop ozen, then Kafka and ZooKeeper.
+3. **Freeze OCI** (downtime starts): stop ozen and meitar, then Kafka and ZooKeeper.
 4. **Dump each OCI volume:** `docker run --rm -v <vol>:/v -v ~/:/b alpine tar czf /b/<vol>.tgz -C /v .`
 5. **Copy** the tarballs to michaelserv through the laptop (OCI via the bastion tunnel, michaelserv via `scp -P 2222`).
 6. **Restore each on michaelserv:**
@@ -126,17 +130,21 @@ Neither changes any service, and step 1 doesn't block either.
   copied off-box (e.g. to the OCI partzoof VM) would cover it until the cluster above exists.
 - **Shared box?** Is michaelserv7 shared with other services? That decides pre-check 3.
 
-## Already fits the principles, not yet deployed
+## meitar on OCI (not deployed yet)
 
-ozen changes public keys and FCM tokens only when their event comes back from Partzoof (`POST /key` and invalid-token
-cleanup used to also write the in-memory maps directly), and skips repeated shtoot IDs with a `Set`. Independent of the
-move; safe to deploy on OCI or michaelserv.
+meitar runs on the ozen VM in `~/meitar`: `./deploy.sh meitar`. Deploy ozen and meitar back to back (`./deploy.sh ozen
+&& ./deploy.sh meitar`): the new ozen no longer pushes, and meitar only pushes shtoots said after it started, so pushes
+are missing between the two. `./deploy.sh all` now includes meitar.
+
+meitar replays the whole topic on every boot to rebuild the FCM tokens, and pushes only shtoots past the topic's end at
+boot. Shtoots said while it's down or restarting get no push (they still show up in the app).
 
 ## Doesn't fit yet (not urgent)
 
-- ozen sends FCM pushes itself from `createShtoot`. Under the principles, a notifications service would consume
-  `shtoot-said` and send them.
-- Public keys and FCM tokens live in ozen, though they aren't shtoots.
+- Clients still register and unregister FCM tokens through ozen's GraphQL (`registerFcmToken`, `unregisterFcmToken`).
+  ozen only turns them into events and keeps no tokens, but the endpoint belongs in meitar. Moving it needs session
+  checks in meitar, a Caddy route, and client changes (web and an Android release).
+- Public keys live in ozen, though they aren't shtoots. Sign-in (`/auth`) too.
 
 ---
 
@@ -178,7 +186,7 @@ These are not in git. Copy them privately, and never commit them:
 |---|---|
 | `hosts.conf` | `deploy.sh`, `oci-ssh.sh` |
 | `ozen/.env` (`SESSION_SECRET`) | deploying ozen |
-| `ozen/shtootapp-firebase-adminsdk-fbsvc-e2602d4006.json` | push notifications, and deploying ozen |
+| `meitar/shtootapp-firebase-adminsdk-fbsvc-e2602d4006.json` | push notifications, and deploying meitar |
 | `~/.ssh/oci-key`, `~/.ssh/bastion-key`, the key named by `MICHAELSERV_KEY`, and the OCI API config (`~/.oci`) | server access |
 | `~/.android/shtoot-upload.jks` and the `SHTOOT_UPLOAD_*` lines in `~/.gradle/gradle.properties` | Play release builds |
 | `~/.android/debug.keystore` (optional) | Google sign-in in debug builds; otherwise register the new machine's debug SHA-1 |

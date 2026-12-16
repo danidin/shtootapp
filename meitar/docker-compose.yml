@@ -1,0 +1,12 @@
+version: '3.8'
+services:
+  meitar:
+    build:
+      context: .
+    container_name: meitar
+    restart: unless-stopped
+    environment:
+      - KAFKA_BROKER=10.0.1.13:9092
+      - FIREBASE_SERVICE_ACCOUNT_PATH=/secrets/firebase-sa.json
+    volumes:
+      - ./shtootapp-firebase-adminsdk-fbsvc-e2602d4006.json:/secrets/firebase-sa.json:ro

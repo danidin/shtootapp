@@ -7,6 +7,7 @@ Real-time messaging/social communication application with a decentralized archit
 | Component | Description |
 |-----------|-------------|
 | **ozen** | GraphQL backend (Apollo Server + TypeScript) with JWT auth, WebSocket subscriptions, and Kafka integration |
+| **meitar** | Notifications service: consumes `shtoot-said` and `fcm-token-*` events from Kafka and sends FCM push notifications |
 | **peh** | Frontend built with vanilla Web Components - handles messaging UI, notifications, and real-time updates |
 | **ozen-gateway** | Nginx reverse proxy with SSL/TLS |
 

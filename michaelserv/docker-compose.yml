@@ -1,4 +1,4 @@
-# Single-box deployment: partzoof + ozen + Caddy on michaelserv7.
+# Single-box deployment: partzoof + ozen + meitar + Caddy on michaelserv7.
 # Reuses the OCI compose files; the *.override.yml files adapt them to one host.
 include:
   - path:
@@ -7,6 +7,9 @@ include:
   - path:
       - ../ozen/docker-compose.yml
       - ./ozen.override.yml
+  - path:
+      - ../meitar/docker-compose.yml
+      - ./meitar.override.yml
 
 services:
   caddy:

@@ -54,6 +54,15 @@ services:
     volumes:
       - ./ozen:/app
 
+  # Push stays disabled locally unless FIREBASE_SERVICE_ACCOUNT_PATH points at a mounted key.
+  meitar:
+    build: ./meitar
+    container_name: meitar
+    environment:
+      - KAFKA_BROKER=kafka:9092
+    depends_on:
+      - kafka
+
 volumes:
   zookeeper-data:
   kafka-data:

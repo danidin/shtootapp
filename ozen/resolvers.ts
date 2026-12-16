@@ -6,7 +6,6 @@ import {
   sendFcmTokenRegisteredEvent,
   sendFcmTokenRemovedEvent,
 } from './partzoof-producer.js';
-import { pushShtootToRecipients } from './partzoof-consumer.js';
 
 export const eventBus = new EventEmitter();
 export const SHTOOT_ADDED = 'SHTOOT_ADDED';
@@ -48,10 +47,8 @@ export const resolvers = {
         });
       }
       const shtoot: Shtoot = { ID: generateID(), userID: context.user.email, text, timestamp: 0, space: space || '' };
+      // meitar sends the push notifications when it consumes this event.
       await sendShtootSaidEvent(shtoot);
-      pushShtootToRecipients(shtoot).catch(err => {
-        console.error('🦻 FCM push failed:', err);
-      });
       return shtoot;
     },
     createService: (_: any, { pathToContract }: { pathToContract: string }) => {

@@ -133,13 +133,15 @@ ssh_vm() {
 
 TARGET="${1:-all}"
 
-deploy_ozen() {
-  echo "==> Deploying ozen..."
-  create_session "$OZEN_IP" "ozen"
+# ozen and meitar both run on the ozen VM, each in its own folder and compose project.
+deploy_service() {
+  local name=$1
+  echo "==> Deploying $name..."
+  create_session "$OZEN_IP" "$name"
   open_tunnel "$SESSION_ID" "$OZEN_IP"
 
-  ssh_vm "rm -rf ~/ozen && mkdir -p ~/ozen"
-  tar -czf - -C "$SCRIPT_DIR/ozen" \
+  ssh_vm "rm -rf ~/$name && mkdir -p ~/$name"
+  tar -czf - -C "$SCRIPT_DIR/$name" \
     --exclude=node_modules \
     --exclude='.git' \
     . | ssh \
@@ -147,11 +149,11 @@ deploy_ozen() {
       -o StrictHostKeyChecking=no \
       -p "$TUNNEL_PORT" \
       "$REMOTE_USER@localhost" \
-      "cd ~/ozen && tar -xzf -"
-  ssh_vm "cd ~/ozen && sudo docker compose stop ozen && sudo docker compose up -d --build ozen"
+      "cd ~/$name && tar -xzf -"
+  ssh_vm "cd ~/$name && sudo docker compose stop $name && sudo docker compose up -d --build $name"
 
   close_tunnel
-  echo "==> ozen deployed."
+  echo "==> $name deployed."
 }
 
 deploy_partzoof() {
@@ -168,7 +170,7 @@ deploy_partzoof() {
   echo "==> partzoof deployed."
 }
 
-# Single box running partzoof + ozen + Caddy (see michaelserv/docker-compose.yml)
+# Single box running partzoof + ozen + meitar + Caddy (see michaelserv/docker-compose.yml)
 deploy_michaelserv() {
   : "${MICHAELSERV_SSH:?MICHAELSERV_SSH not set in hosts.conf}"
   : "${MICHAELSERV_PORT:?MICHAELSERV_PORT not set in hosts.conf}"
@@ -178,21 +180,22 @@ deploy_michaelserv() {
   tar -czf - -C "$SCRIPT_DIR" \
     --exclude=node_modules \
     --exclude='.git' \
-    ozen partzoof michaelserv \
+    ozen meitar partzoof michaelserv \
     | ssh -p "$MICHAELSERV_PORT" -i "$MICHAELSERV_KEY" "$MICHAELSERV_SSH" \
-      "rm -rf ~/shtoot/ozen ~/shtoot/partzoof ~/shtoot/michaelserv && mkdir -p ~/shtoot \
+      "rm -rf ~/shtoot/ozen ~/shtoot/meitar ~/shtoot/partzoof ~/shtoot/michaelserv && mkdir -p ~/shtoot \
        && tar -xzf - -C ~/shtoot \
        && cd ~/shtoot/michaelserv && docker compose up -d --build"
   echo "==> michaelserv deployed."
 }
 
 case "$TARGET" in
-  ozen)        require_oci && deploy_ozen ;;
+  ozen)        require_oci && deploy_service ozen ;;
+  meitar)      require_oci && deploy_service meitar ;;
   partzoof)    require_oci && deploy_partzoof ;;
-  all)         require_oci && deploy_partzoof && deploy_ozen ;;
+  all)         require_oci && deploy_partzoof && deploy_service ozen && deploy_service meitar ;;
   michaelserv) deploy_michaelserv ;;
   *)
-    echo "Usage: $0 [ozen|partzoof|all|michaelserv]"
+    echo "Usage: $0 [ozen|meitar|partzoof|all|michaelserv]"
     exit 1
     ;;
 esac

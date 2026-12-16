@@ -1,0 +1,11 @@
+node_modules
+.git
+.gitignore
+Dockerfile
+npm-debug.log
+*.log
+coverage
+tests
+*.md
+**/.DS_Store
+shtootapp-firebase-adminsdk-fbsvc-e2602d4006.json

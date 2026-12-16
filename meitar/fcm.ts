@@ -6,16 +6,16 @@ let initialized = false;
 export const initFcm = () => {
   const path = process.env.FIREBASE_SERVICE_ACCOUNT_PATH;
   if (!path) {
-    console.warn('🦻 FIREBASE_SERVICE_ACCOUNT_PATH not set — FCM push disabled');
+    console.warn('[meitar] FIREBASE_SERVICE_ACCOUNT_PATH not set — FCM push disabled');
     return;
   }
   try {
     const serviceAccount = JSON.parse(readFileSync(path, 'utf8'));
     admin.initializeApp({ credential: admin.credential.cert(serviceAccount) });
     initialized = true;
-    console.log('🦻 firebase-admin initialized');
+    console.log('[meitar] firebase-admin initialized');
   } catch (err) {
-    console.error('🦻 firebase-admin init failed:', err);
+    console.error('[meitar] firebase-admin init failed:', err);
   }
 };
 
@@ -51,7 +51,7 @@ export const sendToTokens = async (
       ) {
         invalidTokens.push(tokens[i]);
       } else {
-        console.error('🦻 FCM send error:', code, r.error.message);
+        console.error('[meitar] FCM send error:', code, r.error.message);
       }
     }
   });
