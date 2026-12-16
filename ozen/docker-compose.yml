@@ -6,6 +6,8 @@ services:
     container_name: ozen
     restart: unless-stopped
     environment:
+      # Hides stack traces in GraphQL error responses.
+      - NODE_ENV=production
       - KAFKA_BROKER=10.0.1.13:9092
       - OZEN_PROTOCOL=https
       - OZEN_HOST=149.81.7.230
