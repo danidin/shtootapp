@@ -1,6 +1,6 @@
 # Moving Shtoot to michaelserv
 
-Status (2026-12-16): plan. The box setup below was written 2025-11 and is not deployed or verified.
+Status (2026-12-16): moved. Clients use `ozen.shtoot.net` on michaelserv; OCI is stopped, its data untouched.
 
 ## Principles
 
@@ -61,7 +61,7 @@ file), `partzoof/` and `michaelserv/` to `~/shtoot/` on the box over one SSH con
 
 For a shell on the box: `ssh -p 2222 -i ~/.ssh/michael michaelmedia@michaelserv7.duckdns.org`.
 
-### Pre-checks on michaelserv7 (not verified yet)
+### Pre-checks on michaelserv7 (passed 2026-12-16: the deploy came up and `https://ozen.shtoot.net/health` answered from outside with a Let's Encrypt cert)
 
 1. **Docker:** Compose **≥ 2.24**, `michaelmedia` in the `docker` group, docker enabled at boot.
 2. **RAM/disk:** Kafka and ZooKeeper need about 1–1.5 GB. If short, set `KAFKA_HEAP_OPTS=-Xmx512m -Xms512m`.
@@ -89,33 +89,37 @@ untouched. Caddy requests the `ozen.shtoot.net` certificate once the CNAME resol
 
 ### The move (OCI → michaelserv)
 
-The `shtootapp-events` topic is the whole database: retention is infinite and ozen replays it on startup. Copying the
-Kafka volumes moves it exactly, offsets and timestamps included.
+The `shtootapp-events` topic is the whole database: retention is infinite and ozen replays it on startup. Copying
+Kafka's and ZooKeeper's data moves it exactly, offsets, timestamps and cluster ID included.
 
-| | compose project | Volumes |
-|---|---|---|
-| OCI partzoof VM | `partzoof` | `partzoof_kafka-data`, `partzoof_zookeeper-data` (confirm with `docker volume ls`) |
-| michaelserv | `michaelserv` | `michaelserv_kafka-data`, `michaelserv_zookeeper-data` |
+**Copy from the containers, not the named volumes.** The ZooKeeper image declares its own volumes for
+`/var/lib/zookeeper/data` and `/var/lib/zookeeper/log`, so its real data sits in unnamed volumes inside the named
+`zookeeper-data` one. `docker run --volumes-from <container>` sees every volume the container uses. (Done this way on
+2026-12-16, rehearsed locally first.)
 
 1. **Before:** pass the pre-checks, and build the Android release with `OZEN_URL` set to `https://ozen.shtoot.net` (locally,
-   not pushed: a push to `master` moves the web app) and a
-   higher `versionCode`. Don't upload it yet: before the move it would reach the empty michaelserv.
-2. **Create the volumes on michaelserv:** `./deploy.sh michaelserv`, then `docker compose stop` there.
-3. **Freeze OCI** (downtime starts): stop ozen and meitar, then Kafka and ZooKeeper.
-4. **Dump each OCI volume:** `docker run --rm -v <vol>:/v -v ~/:/b alpine tar czf /b/<vol>.tgz -C /v .`
-5. **Copy** the tarballs to michaelserv through the laptop (OCI via the bastion tunnel, michaelserv via `scp -P 2222`).
-6. **Restore each on michaelserv:**
-   `docker run --rm -v <vol>:/v -v ~/:/b alpine sh -c 'rm -rf /v/* && tar xzf /b/<vol>.tgz -C /v'`
-   The Confluent images run as uid 1000, so check ownership with `ls -ln`. Copy ZooKeeper too: Kafka's cluster ID in
-   `meta.properties` has to match it.
-7. **Start michaelserv** (`docker compose up -d`), check `docker compose exec ozen wget -qO- localhost:4000/key/<known
+   not pushed: a push to `master` moves the web app) and a higher `versionCode`. Don't upload it yet: before the move it
+   would reach the empty michaelserv.
+2. **Freeze OCI** (downtime starts): `docker compose stop` in `~/ozen` and `~/meitar` on the ozen VM, then in
+   `~/partzoof` on the partzoof VM.
+3. **Copy to the laptop**, streamed over the bastion (no files left on the VM):
+   `docker run --rm --volumes-from partzoof-kafka-1 alpine tar czf - -C /var/lib/kafka/data .` > `kafka-data.tgz`, and
+   `docker run --rm --volumes-from partzoof-zookeeper-1 alpine tar czf - -C /var/lib/zookeeper .` > `zookeeper.tgz`.
+   Then `scp -P 2222` both to michaelserv's home folder.
+4. **Restore on michaelserv:** `docker compose stop` in `~/shtoot/michaelserv`, then
+   `docker run --rm --volumes-from michaelserv-kafka-1 -v ~/:/b:ro alpine sh -c 'rm -rf /var/lib/kafka/data/* /var/lib/kafka/data/.[!.]* ; tar xzf /b/kafka-data.tgz -C /var/lib/kafka/data'`
+   and
+   `docker run --rm --volumes-from michaelserv-zookeeper-1 -v ~/:/b:ro alpine sh -c 'rm -rf /var/lib/zookeeper/data/* /var/lib/zookeeper/log/* ; tar xzf /b/zookeeper.tgz -C /var/lib/zookeeper'`.
+   Ownership (uid 1000) comes through.
+5. **Start michaelserv** (`docker compose up -d`). Check that event counts per key match OCI's
+   (`kafka-console-consumer --from-beginning --property print.key=true`) and that `docker compose exec ozen wget -qO- localhost:4000/key/<known
    email>` returns a key, then **switch clients**. Clients name the host in one place, `peh/config.js` (`OZEN_URL`),
    which Android copies in `android/scripts/sync-peh.js`:
    - Set `OZEN_URL` in `peh/config.js` to `https://ozen.shtoot.net` and push to `master` (the web app on GitHub Pages).
-   - Upload the Android release built with it (see step 1).
+   - Upload the Android release built with it (step 1).
    - `api` stays on OCI and is not repointed. Installed Android builds older than that release keep talking to the
      frozen OCI ozen, so they stop working until updated. Retire `api` with the OCI VMs.
-8. **Smoke test:** web and Android log in, history loads, a 1:1 E2E message decrypts, a push notification arrives.
+6. **Smoke test:** web and Android log in, history loads, a 1:1 E2E message decrypts, a push notification arrives.
 
 **Rollback:** leave OCI's volumes untouched. To go back, set `OZEN_URL` back to `https://api.shtoot.net` (and release
 Android again), and start OCI again; anything
