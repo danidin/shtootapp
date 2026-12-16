@@ -18,6 +18,9 @@ services:
     # 443 only: host port 80 is taken on michaelserv7; certs use TLS-ALPN-01 (see Caddyfile)
     ports:
       - "443:443"
+    environment:
+      # The Caddyfile's site address.
+      - "OZEN_HOST=${OZEN_HOST:?OZEN_HOST missing, set it in michaelserv/.env}"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

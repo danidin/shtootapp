@@ -4,4 +4,4 @@ services:
     ports: !reset []
     environment:
       - KAFKA_BROKER=kafka:29092
-      - OZEN_HOST=api.shtoot.net
+      - OZEN_HOST=${OZEN_HOST:?OZEN_HOST missing, set it in michaelserv/.env}

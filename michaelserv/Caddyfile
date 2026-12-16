@@ -1,4 +1,4 @@
-api.shtoot.net {
+{$OZEN_HOST} {
 	# Host port 80 isn't available, so validate over 443 (TLS-ALPN-01) only.
 	tls {
 		issuer acme {

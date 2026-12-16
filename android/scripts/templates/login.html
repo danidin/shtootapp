@@ -38,6 +38,7 @@
     <div class="error" id="error"></div>
 
     <script type="module">
+      import { OZEN_URL } from './config.js';
       // Capacitor injects its bridge at window.Capacitor; the GoogleAuth plugin
       // is registered when the app starts. We grab it lazily so this page also
       // works in a desktop browser for layout testing (button will just error).
@@ -76,7 +77,7 @@
           const idToken = result && result.authentication && result.authentication.idToken;
           if (!idToken) throw new Error('No ID token returned from Google');
           // Trade Google's ID token for an ozen session token (valid 7 days).
-          const res = await fetch('https://api.shtoot.net/auth', {
+          const res = await fetch(`${OZEN_URL}/auth`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ credential: idToken }),

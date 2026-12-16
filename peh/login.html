@@ -8,15 +8,14 @@
     </script>
     <script src="https://accounts.google.com/gsi/client" async></script>
     <script>   
-      const isDev = new URLSearchParams(window.location.search).get('dev') === 'true';
-      const authUrl = isDev ? 'http://localhost:4000/auth' : 'https://api.shtoot.net/auth';
-
       // Trades Google's ID token for an ozen session token (valid 7 days).
       async function handleCredentialResponse(response) {
         const errEl = document.getElementById('error');
         errEl.textContent = '';
         try {
-          const res = await fetch(authUrl, {
+          // Dynamic import: this is a classic script, so Google's sign-in can find the callback by name.
+          const { OZEN_URL } = await import('/peh/config.js');
+          const res = await fetch(`${OZEN_URL}/auth`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ credential: response.credential }),

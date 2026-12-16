@@ -1,5 +1,6 @@
 import { initKeys, createNewKey, importKeyBundle, encryptForSpace, decryptMessage, getStoredKeys } from './crypto.js';
 import { gql } from './gql.js';
+import { GRAPHQL_URL, GRAPHQL_WS_URL } from './config.js';
 
 class ShtootPeh extends HTMLElement {
   constructor() {
@@ -9,9 +10,8 @@ class ShtootPeh extends HTMLElement {
     this.jwt = localStorage.getItem('jwt');
     this.userID = this.decodeJwtResponse(this.jwt).email;
     this.space = this._getSpaceFromRoute();
-    this.isDev = new URLSearchParams(window.location.search).get('dev') === 'true';
-    this.apiUrl = this.isDev ? 'http://localhost:4000/graphql' : 'https://api.shtoot.net/graphql';
-    this.wsUrl = this.isDev ? 'ws://localhost:4000/graphql' : 'wss://api.shtoot.net/graphql';
+    this.apiUrl = GRAPHQL_URL;
+    this.wsUrl = GRAPHQL_WS_URL;
     this.ws = null;
     this.subscribed = false;
     this.notificationRequested = false;

@@ -4,3 +4,5 @@ dist/
 .vscode/
 **/.env
 hosts.conf
+# michaelserv/.env holds no secrets (see the file).
+!michaelserv/.env

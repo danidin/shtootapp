@@ -61,6 +61,7 @@ const filesToTransform = [
   'shtoot-space-selector.js',
   'shtoot-add-contact.js',
   'gql.js',
+  'config.js',
 ];
 
 for (const file of filesToTransform) {

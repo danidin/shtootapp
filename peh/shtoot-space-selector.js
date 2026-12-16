@@ -1,3 +1,5 @@
+import { GRAPHQL_WS_URL } from './config.js';
+
 class ShtootSpaceSelector extends HTMLElement {
   constructor() {
     super();
@@ -5,8 +7,7 @@ class ShtootSpaceSelector extends HTMLElement {
     this.shtoots = [];
     this.jwt = localStorage.getItem('jwt');
     this.userID = this.decodeJwtResponse(this.jwt).email;
-    this.isDev = new URLSearchParams(window.location.search).get('dev') === 'true';
-    this.wsUrl = this.isDev ? 'ws://localhost:4000/graphql' : 'wss://api.shtoot.net/graphql';
+    this.wsUrl = GRAPHQL_WS_URL;
     this.ws = null;
     this.subscribed = false;
     this.shadowRoot.innerHTML = `

@@ -20,8 +20,8 @@ down. If that turns out to hurt, see "Later" below.
 ## Step 1: everything on michaelserv
 
 ```
-client ─→ api.shtoot.net (CNAME michaelserv7.duckdns.org) ─→ Caddy :443 ─→ ozen:4000 ─→ kafka:29092
-                                                             └──────────── michaelserv7, one compose project ─┘
+client ─→ ozen.shtoot.net (CNAME michaelserv7.duckdns.org) ─→ Caddy :443 ─→ ozen:4000 ─→ kafka:29092
+                                                              └──────────── michaelserv7, one compose project ─┘
 ```
 
 Caddy replaces the OCI load balancer as the public front: TLS (Let's Encrypt, auto-renewed) and reverse proxy. Kafka,
@@ -32,15 +32,17 @@ then can be retired.
 
 `partzoof/docker-compose.yml`, `ozen/docker-compose.yml` and `meitar/docker-compose.yml` are unchanged and still drive the
 OCI deploys.
-`michaelserv/docker-compose.yml` `include:`s each of them, plus a small override file merged on top:
+`michaelserv/docker-compose.yml` `include:`s each of them, plus a small override file merged on top. The box's public
+hostname is set once, as `OZEN_HOST` in `michaelserv/.env` (committed: it holds no secrets), and read by Caddy and ozen:
 
 | File | Purpose |
 |------|---------|
 | `michaelserv/docker-compose.yml` | Includes partzoof, ozen and meitar together with their overrides, and adds Caddy (the only service that publishes a port: 443. Host port 80 is taken on the box) |
 | `michaelserv/partzoof.override.yml` | `ports: !reset []` on ZooKeeper and Kafka, and advertises EXTERNAL as `localhost` |
-| `michaelserv/ozen.override.yml` | `ports: !reset []`, `KAFKA_BROKER=kafka:29092`, `OZEN_HOST=api.shtoot.net` |
+| `michaelserv/.env` | `OZEN_HOST=ozen.shtoot.net`. Compose reads it for the whole project, included files too |
+| `michaelserv/ozen.override.yml` | `ports: !reset []`, `KAFKA_BROKER=kafka:29092`, `OZEN_HOST` from `.env` |
 | `michaelserv/meitar.override.yml` | `KAFKA_BROKER=kafka:29092` |
-| `michaelserv/Caddyfile` | `api.shtoot.net { reverse_proxy ozen:4000 }`, with Let's Encrypt validated over 443 only (TLS-ALPN-01, `disable_http_challenge`). There is no HTTP→HTTPS redirect, which is fine because clients only use `https`/`wss` |
+| `michaelserv/Caddyfile` | `{$OZEN_HOST} { reverse_proxy ozen:4000 }` (Caddy gets `OZEN_HOST` from the compose file), with Let's Encrypt validated over 443 only (TLS-ALPN-01, `disable_http_challenge`). There is no HTTP→HTTPS redirect, which is fine because clients only use `https`/`wss` |
 
 `!reset` is needed because Compose otherwise *appends* override `ports:` to the base file's list. Without it, Kafka
 (9092), ZooKeeper (2181) and ozen (4000) would be exposed on the home box. The containers reach each other over the
@@ -64,7 +66,7 @@ For a shell on the box: `ssh -p 2222 -i ~/.ssh/michael michaelmedia@michaelserv7
 1. **Docker:** Compose **≥ 2.24**, `michaelmedia` in the `docker` group, docker enabled at boot.
 2. **RAM/disk:** Kafka and ZooKeeper need about 1–1.5 GB. If short, set `KAFKA_HEAP_OPTS=-Xmx512m -Xms512m`.
 3. **Port 443 free** on the box (`ss -tlnp`). If another proxy already holds it, drop the `caddy` service and route
-   `api.shtoot.net` to `127.0.0.1:4000` in that proxy (ozen would then need a host port).
+   `ozen.shtoot.net` to `127.0.0.1:4000` in that proxy (ozen would then need a host port).
 4. **Router:** TCP 443 forwarded to the box; the connection isn't behind CGNAT (the router's WAN IP equals what
    `curl ifconfig.me` shows); the DuckDNS updater is running.
 5. **TLS dry-run from outside:** temporarily add `michaelserv7.duckdns.org { respond "ok" }` to the Caddyfile, deploy,
@@ -73,17 +75,17 @@ For a shell on the box: `ssh -p 2222 -i ~/.ssh/michael michaelmedia@michaelserv7
 
 ### DNS (GoDaddy, zone `shtoot.net`)
 
-| When | Type | Name | Value | TTL |
-|---|---|---|---|---|
-| Today: leave as is | A | `api` | the OCI load balancer's IP | lower it to 600 s at least a day before the move |
-| At the move (step 7 below) | **CNAME** | `api` | `michaelserv7.duckdns.org` | 600 s |
+| Type | Name | Value | TTL |
+|---|---|---|---|
+| CNAME | `ozen` | `michaelserv7.duckdns.org` | 600 s |
 
-Replace the A record with the CNAME (a name can't have both). Don't add it early: clients would reach michaelserv
-before the data is there. A CNAME rather than an A record because the home IP can change; DuckDNS follows it, and
-`api.shtoot.net` follows DuckDNS. `shtoot.net` itself (the web frontend on GitHub Pages) is untouched.
+A CNAME rather than an A record because the home IP can change; DuckDNS follows it, and `ozen.shtoot.net` follows
+DuckDNS. `api` stays an A record to the OCI load balancer, and `shtoot.net` itself (the web frontend on GitHub Pages) is
+untouched. Caddy requests the `ozen.shtoot.net` certificate once the CNAME resolves to the box.
 
-Caddy requests the `api.shtoot.net` certificate only once the CNAME resolves to the box, so expect up to a few minutes of
-TLS errors right after the switch.
+**Until the move, michaelserv is a separate instance with its own, empty Kafka.** Clients (peh, Android) still use
+`api.shtoot.net`, which is OCI, so nothing reaches michaelserv except what you send it by hand. Clients move to
+`ozen.shtoot.net` at the move (step 7 below).
 
 ### The move (OCI → michaelserv)
 
@@ -95,7 +97,9 @@ Kafka volumes moves it exactly, offsets and timestamps included.
 | OCI partzoof VM | `partzoof` | `partzoof_kafka-data`, `partzoof_zookeeper-data` (confirm with `docker volume ls`) |
 | michaelserv | `michaelserv` | `michaelserv_kafka-data`, `michaelserv_zookeeper-data` |
 
-1. **A day before:** lower the `api` record's TTL to 600 s. Pass the pre-checks.
+1. **Before:** pass the pre-checks, and build the Android release with `OZEN_URL` set to `https://ozen.shtoot.net` (locally,
+   not pushed: a push to `master` moves the web app) and a
+   higher `versionCode`. Don't upload it yet: before the move it would reach the empty michaelserv.
 2. **Create the volumes on michaelserv:** `./deploy.sh michaelserv`, then `docker compose stop` there.
 3. **Freeze OCI** (downtime starts): stop ozen and meitar, then Kafka and ZooKeeper.
 4. **Dump each OCI volume:** `docker run --rm -v <vol>:/v -v ~/:/b alpine tar czf /b/<vol>.tgz -C /v .`
@@ -105,10 +109,16 @@ Kafka volumes moves it exactly, offsets and timestamps included.
    The Confluent images run as uid 1000, so check ownership with `ls -ln`. Copy ZooKeeper too: Kafka's cluster ID in
    `meta.properties` has to match it.
 7. **Start michaelserv** (`docker compose up -d`), check `docker compose exec ozen wget -qO- localhost:4000/key/<known
-   email>` returns a key, then **switch DNS** (table above).
+   email>` returns a key, then **switch clients**. Clients name the host in one place, `peh/config.js` (`OZEN_URL`),
+   which Android copies in `android/scripts/sync-peh.js`:
+   - Set `OZEN_URL` in `peh/config.js` to `https://ozen.shtoot.net` and push to `master` (the web app on GitHub Pages).
+   - Upload the Android release built with it (see step 1).
+   - `api` stays on OCI and is not repointed. Installed Android builds older than that release keep talking to the
+     frozen OCI ozen, so they stop working until updated. Retire `api` with the OCI VMs.
 8. **Smoke test:** web and Android log in, history loads, a 1:1 E2E message decrypts, a push notification arrives.
 
-**Rollback:** leave OCI's volumes untouched. To go back, point `api` back to the A record and start OCI again; anything
+**Rollback:** leave OCI's volumes untouched. To go back, set `OZEN_URL` back to `https://api.shtoot.net` (and release
+Android again), and start OCI again; anything
 posted on michaelserv in between exists only there (copy michaelserv's volumes back the same way to keep it).
 
 **Deadline:** the OCI load balancer's certificate expires **2027-01-05** and is replaced by hand. Move before then, or
@@ -166,7 +176,8 @@ boot. Shtoots said while it's down or restarting get no push (they still show up
 - **Version code 5** fixes Hebrew typing by removing `captureInput` from `android/capacitor.config.json`. Built
   2026-12-09. Still to confirm: uploaded, and Hebrew typing and Enter-to-send work on a phone.
 - Every upload needs a higher `versionCode` in `android/android/app/build.gradle`, even if the release is discarded.
-- The app uses `api.shtoot.net`, so the move needs no new build.
+- The app uses the host in `peh/config.js` (`api.shtoot.net` until the move). The move needs a new release with
+  `ozen.shtoot.net` (step 7 of the move).
 - The login page shows Google's error code. Code 10 means the app's signing certificate has no matching Android OAuth
   client. Fingerprints (SHA-1) for `net.shtoot.app`:
 

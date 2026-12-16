@@ -1,4 +1,5 @@
 import { getStoredKeys, exportKeyBundle, importKeyBundle, clearStoredKey, initKeys } from './crypto.js';
+import { GRAPHQL_URL } from './config.js';
 
 class ShtootUser extends HTMLElement {
   constructor() {
@@ -9,8 +10,7 @@ class ShtootUser extends HTMLElement {
     this.userID = payload.email;
     this.name = payload.name || this.userID;
     this.picture = payload.picture;
-    this.isDev = new URLSearchParams(window.location.search).get('dev') === 'true';
-    this.apiUrl = this.isDev ? 'http://localhost:4000/graphql' : 'https://api.shtoot.net/graphql';
+    this.apiUrl = GRAPHQL_URL;
     this.shadowRoot.innerHTML = `
       <style>
         :host { display: block; }

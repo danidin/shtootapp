@@ -16,6 +16,7 @@
  */
 
 import { gql } from './gql.js';
+import { GRAPHQL_URL } from './config.js';
 
 const Plugins = (window.Capacitor && window.Capacitor.Plugins) || {};
 const LocalNotifications = Plugins.LocalNotifications || null;
@@ -65,10 +66,9 @@ if (ShtootBridge) {
 // flow continues to drive in-app updates; FCM only fires when the WebView is
 // suspended or killed and a message arrives.
 if (PushNotifications) {
-  // shtoot-peh.js hardcodes the same URL; ?dev=true uses localhost (only useful
-  // with `cleartext: true` in capacitor.config.json on an emulator).
-  const isDev = new URLSearchParams(window.location.search).get('dev') === 'true';
-  const apiUrl = isDev ? 'http://localhost:4000/graphql' : 'https://api.shtoot.net/graphql';
+  // ?dev=true uses localhost (only useful with `cleartext: true` in
+  // capacitor.config.json on an emulator).
+  const apiUrl = GRAPHQL_URL;
 
   const sendTokenToOzen = async (token) => {
     const jwt = localStorage.getItem('jwt');
