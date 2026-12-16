@@ -19,6 +19,12 @@ const kafka = new Kafka({
 
 const topic = 'shtootapp-events';
 
+// All state here is derived from Partzoof events only, in topic order. Writers (POST /key, invalid FCM tokens) send an
+// event and let it come back here, instead of also changing this state directly.
+
+// Replaying the topic must not add a shtoot twice.
+const shtootIDs = new Set<string>();
+
 export const publicKeys: Map<string, string> = new Map();
 export const fcmTokens: Map<string, Set<string>> = new Map();
 
@@ -39,6 +45,35 @@ const removeFcmToken = (email: string | null, token: string) => {
   for (const set of fcmTokens.values()) set.delete(token);
 };
 
+const applyEvent = (key: string | undefined, valueStr: string | undefined, ts: number) => {
+  if (!key || !valueStr) return;
+  let value: any;
+  try {
+    value = JSON.parse(valueStr);
+  } catch (err) {
+    console.error(`[Kafka] Failed to parse ${key} event:`, err, valueStr);
+    return;
+  }
+
+  if (key === 'shtoot-said') {
+    if (!value?.ID || shtootIDs.has(value.ID)) return;
+    shtootIDs.add(value.ID);
+    const shtoot: Shtoot = { ...value, timestamp: ts };
+    shtoots.push(shtoot);
+    eventBus.emit(SHTOOT_ADDED, shtoot);
+    return;
+  }
+
+  const { email, publicKey, token } = value ?? {};
+  if (key === 'key-created') {
+    if (email && publicKey) publicKeys.set(email, publicKey);
+  } else if (key === 'fcm-token-registered') {
+    if (email && token) addFcmToken(email, token);
+  } else if (key === 'fcm-token-removed') {
+    if (token) removeFcmToken(email ?? null, token);
+  }
+};
+
 export const pushShtootToRecipients = async (shtoot: Shtoot) => {
   if (!isFcmReady() || !shtoot.space) return;
   const members = shtoot.space.split(',').map(s => s.trim()).filter(Boolean);
@@ -54,8 +89,8 @@ export const pushShtootToRecipients = async (shtoot: Shtoot) => {
       targetUser: recipient,
       payload: shtoot.text,
     });
+    // Applied when the event comes back from Partzoof, like every other change.
     for (const t of result.invalidTokens) {
-      removeFcmToken(recipient, t);
       await sendFcmTokenRemovedEvent(recipient, t).catch(() => {});
     }
   }
@@ -72,61 +107,8 @@ export const startKafkaConsumer = async () => {
   await consumer.run({
     eachMessage: async ({ message }) => {
       // KafkaJS gives keys/values as Buffer or null
-      const key = message.key?.toString();
-
-      if (key === 'key-created') {
-        const valueStr = message.value?.toString();
-        if (!valueStr) return;
-        try {
-          const { email, publicKey } = JSON.parse(valueStr);
-          if (email && publicKey) publicKeys.set(email, publicKey);
-        } catch (err) {
-          console.error('[Kafka] Failed to parse key-created event:', err);
-        }
-        return;
-      }
-
-      if (key === 'fcm-token-registered') {
-        const valueStr = message.value?.toString();
-        if (!valueStr) return;
-        try {
-          const { email, token } = JSON.parse(valueStr);
-          if (email && token) addFcmToken(email, token);
-        } catch (err) {
-          console.error('[Kafka] Failed to parse fcm-token-registered event:', err);
-        }
-        return;
-      }
-
-      if (key === 'fcm-token-removed') {
-        const valueStr = message.value?.toString();
-        if (!valueStr) return;
-        try {
-          const { email, token } = JSON.parse(valueStr);
-          if (token) removeFcmToken(email ?? null, token);
-        } catch (err) {
-          console.error('[Kafka] Failed to parse fcm-token-removed event:', err);
-        }
-        return;
-      }
-
-      if (key !== 'shtoot-said') return;
-
-      // Assuming the value is a JSON string representing the Shtoot entity:
-      const valueStr = message.value?.toString();
-      if (!valueStr) return;
-      try {
-        const shtoot: Shtoot = JSON.parse(valueStr);
-        const timestamp = message.timestamp ? Number(message.timestamp) : Date.now()
-        // Prevent duplicates if restarting
-        if (!shtoots.some(s => s.ID === shtoot.ID)) {
-          const stamped = { ...shtoot, timestamp };
-          shtoots.push(stamped);
-          eventBus.emit(SHTOOT_ADDED, stamped);
-        }
-      } catch (err) {
-        console.error('[Kafka] Failed to parse shtoot:', err, valueStr);
-      }
+      const ts = message.timestamp ? Number(message.timestamp) : Date.now();
+      applyEvent(message.key?.toString(), message.value?.toString(), ts);
     }
   });
 

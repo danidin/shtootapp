@@ -51,7 +51,7 @@ const startServer = async () => {
     if (!user || user.email !== email) {
       return res.status(403).json({ error: 'forbidden' });
     }
-    publicKeys.set(email, publicKey);
+    // Applied when the event comes back from Partzoof, the source of truth.
     await sendKeyCreatedEvent(email, publicKey);
     res.json({ ok: true });
   });
