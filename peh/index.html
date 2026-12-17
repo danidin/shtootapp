@@ -56,6 +56,32 @@
       cursor: pointer;
       font-size: 12px;
     }
+    .mobile-header .space-button {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      border: none;
+      padding: 4px 0;
+      color: inherit;
+      font-size: 14px;
+    }
+    .space-button svg { flex: none; color: #0066cc; }
+    .space-button .avatar {
+      flex: none;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #0066cc;
+      color: white;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: bold;
+      text-transform: uppercase;
+    }
+    .space-button .avatar:empty { display: none; }
+    .space-button .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .overlay {
       display: none;
       position: fixed;
@@ -94,7 +120,11 @@
 </head>
 <body>
   <div class="mobile-header">
-    <button onclick="toggleSidebar('left')">Spaces</button>
+    <button class="space-button" onclick="toggleSidebar('left')" aria-label="Spaces">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      <span class="avatar"></span>
+      <span class="title"></span>
+    </button>
     <button onclick="toggleSidebar('right')">Profile</button>
   </div>
   <div class="overlay" onclick="closeOverlay()"></div>
@@ -115,6 +145,21 @@
       sidebar.classList.toggle('open');
       overlay.classList.toggle('open', sidebar.classList.contains('open'));
     }
+    // The space button shows who the current space is with: the other members'
+    // emails, and a circle with the first one's initial (no photos of others).
+    function renderSpaceButton() {
+      const params = new URLSearchParams(window.location.search);
+      // With no ?space the selector is still picking one; it fires 'shtoot-space'.
+      if (!params.has('space') && !window.spacePicked) return;
+      const payload = JSON.parse(atob(localStorage.getItem('jwt').split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
+      const members = (params.get('space') || '').split(',').map(e => e.trim()).filter(Boolean);
+      const others = members.filter(e => e !== payload.email);
+      const shown = others.length ? others : members; // a space of only yourself shows you
+      document.querySelector('.space-button .avatar').textContent = shown.length ? shown[0][0] : '';
+      document.querySelector('.space-button .title').textContent = shown.length ? shown.join(', ') : 'Public';
+    }
+    window.addEventListener('shtoot-space', () => { window.spacePicked = true; renderSpaceButton(); });
+    renderSpaceButton();
     function closeOverlay() {
       document.querySelectorAll('.sidebar-left, .sidebar-right, .overlay').forEach(el => el.classList.remove('open'));
     }
