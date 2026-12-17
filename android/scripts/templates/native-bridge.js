@@ -51,6 +51,8 @@ if (ShtootBridge) {
   };
   reportSpace();
   consumePending();
+  // The space selector picked the space after history loaded.
+  window.addEventListener('shtoot-space', reportSpace);
   // Fired by MainActivity.onNewIntent on notification tap.
   document.addEventListener('shtootPendingSpace', consumePending);
   document.addEventListener('visibilitychange', () => {

@@ -65,8 +65,11 @@ class ShtootSpaceSelector extends HTMLElement {
       spaces.unshift(currentSpace);
     }
 
-    const publicActive = !currentSpace ? 'active' : '';
-    let html = `<li class="space-item ${publicActive}" data-space="">Public</li>`;
+    // Public is listed only while there is no other space.
+    let html = '';
+    if (!spaces.length) {
+      html = `<li class="space-item ${!currentSpace ? 'active' : ''}" data-space="">Public</li>`;
+    }
 
     html += spaces.map(space => {
       const isActive = space === currentSpace ? 'active' : '';
@@ -88,6 +91,26 @@ class ShtootSpaceSelector extends HTMLElement {
         window.location.search = params.toString();
       };
     });
+  }
+
+  // With no ?space in the URL, pick the space once history has arrived (no end
+  // marker: taken as done after a quiet half second): the last in the list, or
+  // Public if there is none. Decided once per page load; shtoot-peh shows
+  // nothing until the 'shtoot-space' event.
+  _scheduleDefaultSpace() {
+    if (this.spaceDecided || new URLSearchParams(window.location.search).has('space')) return;
+    clearTimeout(this.defaultSpaceTimer);
+    this.defaultSpaceTimer = setTimeout(() => {
+      this.spaceDecided = true;
+      const spaces = this._getSpaces();
+      if (spaces.length) {
+        const params = new URLSearchParams(window.location.search);
+        params.set('space', spaces[spaces.length - 1]);
+        history.replaceState(null, '', '?' + params.toString());
+        this._renderSpaces();
+      }
+      window.dispatchEvent(new CustomEvent('shtoot-space'));
+    }, 500);
   }
 
   _escapeHtml(str) {
@@ -116,10 +139,12 @@ class ShtootSpaceSelector extends HTMLElement {
             }
           }));
           this.subscribed = true;
+          this._scheduleDefaultSpace();
         }
         if (msg.type === 'next' && msg.id === '1' && msg.payload && msg.payload.data && msg.payload.data.shtootAdded) {
           this.shtoots.push(msg.payload.data.shtootAdded);
           this._renderSpaces();
+          this._scheduleDefaultSpace();
         }
       } catch (e) {
         console.error('ShtootSpaceSelector WS error:', e);

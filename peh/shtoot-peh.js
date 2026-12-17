@@ -10,6 +10,8 @@ class ShtootPeh extends HTMLElement {
     this.jwt = localStorage.getItem('jwt');
     this.userID = this.decodeJwtResponse(this.jwt).email;
     this.space = this._getSpaceFromRoute();
+    // With no ?space, the space selector picks one after history loads.
+    this.waitingForSpace = !new URLSearchParams(window.location.search).has('space');
     this.apiUrl = GRAPHQL_URL;
     this.wsUrl = GRAPHQL_WS_URL;
     this.ws = null;
@@ -131,6 +133,11 @@ class ShtootPeh extends HTMLElement {
   }
 
   connectedCallback() {
+    window.addEventListener('shtoot-space', () => {
+      this.waitingForSpace = false;
+      this.space = this._getSpaceFromRoute();
+      this._renderShtoots();
+    });
     this.textarea = this.shadowRoot.querySelector('textarea');
     this.listEl = this.shadowRoot.querySelector('.shtoots');
     this.errorEl = this.shadowRoot.querySelector('.error');
@@ -238,6 +245,7 @@ class ShtootPeh extends HTMLElement {
   }
 
   _renderShtoots() {
+    if (this.waitingForSpace) return;
     const filtered = this.shtoots.filter(s =>
       this.space ? s.space === this.space : !s.space
     );
@@ -361,6 +369,7 @@ class ShtootPeh extends HTMLElement {
   }
 
   async _createShtoot() {
+    if (this.waitingForSpace) return;
     let text = this.textarea.value.trim();
     this.errorEl.textContent = '';
     if (!text) return;
