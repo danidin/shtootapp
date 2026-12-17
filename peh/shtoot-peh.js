@@ -100,7 +100,7 @@ class ShtootPeh extends HTMLElement {
         .key-setup-card .setup-error { color: red; font-size: 0.85em; margin-top: 6px; }
       </style>
       <div class="shtoots"></div>
-      <textarea placeholder="Say a Shtoot..."></textarea><br/>
+      <textarea dir="auto" placeholder="Say a Shtoot..."></textarea><br/>
       <button>Send</button>
       <div class="error"></div>
 
