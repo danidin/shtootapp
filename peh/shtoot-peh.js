@@ -272,16 +272,20 @@ class ShtootPeh extends HTMLElement {
     this.loadingEl.hidden = !(this.waitingForSpace || this.shtoots.some(s => s._pending));
     if (this.waitingForSpace) return;
     const filtered = this.shtoots.filter(s => this._inSpace(s) && !s._pending && !s._deferred);
+    const oneToOne = this._is1to1Space(this.space);
     this.listEl.innerHTML = filtered.map(s => {
+      const mine = s.userID === this.userID;
+      // The sender is only news in a group: in 1:1 it's whoever isn't you.
+      const sender = !mine && !oneToOne ? `${this._escapeHtml(s.userID)} @ ` : '';
       if (s._emoji === undefined) s._emoji = emojiFor(s.text);
       const emoji = s._emoji;
       let displayText = (emoji ? `${this._escapeHtml(emoji)} ` : '') + this._linkify(s.text);
-      if (!s._encrypted && this._is1to1Space(this.space)) {
+      if (!s._encrypted && oneToOne) {
         displayText += '<span class="warn">⚠️</span>';
       }
-      return `<div class="shtoot${s.userID === this.userID ? ' mine' : ''}">
+      return `<div class="shtoot${mine ? ' mine' : ''}">
         <div dir="auto">${displayText}</div>
-        <div class="meta">${this._escapeHtml(s.userID)} @ ${new Date(Number(s.timestamp)).toLocaleString()}</div>
+        <div class="meta">${sender}${new Date(Number(s.timestamp)).toLocaleString()}</div>
       </div>`;
     }).join('');
     this.listEl.scrollTop = this.listEl.scrollHeight;
