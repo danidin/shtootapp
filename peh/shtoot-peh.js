@@ -259,7 +259,7 @@ class ShtootPeh extends HTMLElement {
       }
       return `<div class="shtoot${s.userID === this.userID ? ' mine' : ''}">
         <div dir="auto">${displayText}</div>
-        <div class="meta">${this._escapeHtml(s.userID)} @ ${new Date(Number(s.timestamp)).toLocaleTimeString()}</div>
+        <div class="meta">${this._escapeHtml(s.userID)} @ ${new Date(Number(s.timestamp)).toLocaleString()}</div>
       </div>`;
     }).join('');
     this.listEl.scrollTop = this.listEl.scrollHeight;
