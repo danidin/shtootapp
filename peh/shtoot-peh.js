@@ -48,6 +48,7 @@ class ShtootPeh extends HTMLElement {
           textarea { resize: none; }
         }
         .meta { font-size: 0.8em; color: #888; }
+        .loading { color: #888; font-size: 0.9em; padding: 4px 6px; }
         .error { color: red; font-size: 0.9em; }
         .warn { color: red; font-size: 0.85em; margin-left: 4px; }
         .key-setup {
@@ -106,6 +107,7 @@ class ShtootPeh extends HTMLElement {
         .key-setup-card .setup-error { color: red; font-size: 0.85em; margin-top: 6px; }
       </style>
       <div class="shtoots"></div>
+      <div class="loading" hidden>Loading messages…</div>
       <textarea dir="auto" placeholder="Say a Shtoot..."></textarea><br/>
       <button>Send</button>
       <div class="error"></div>
@@ -134,14 +136,20 @@ class ShtootPeh extends HTMLElement {
   }
 
   connectedCallback() {
-    emojiReady.then(() => this._renderShtoots());
+    emojiReady.then(() => {
+      this.shtoots.forEach(s => { delete s._emoji; });
+      this._scheduleRender();
+    });
     window.addEventListener('shtoot-space', () => {
       this.waitingForSpace = false;
       this.space = this._getSpaceFromRoute();
-      this._renderShtoots();
+      // History was left encrypted until the space was known: decrypt this space's.
+      this.shtoots.filter(s => s._deferred && this._inSpace(s)).forEach(s => this._prepare(s));
+      this._scheduleRender();
     });
     this.textarea = this.shadowRoot.querySelector('textarea');
     this.listEl = this.shadowRoot.querySelector('.shtoots');
+    this.loadingEl = this.shadowRoot.querySelector('.loading');
     this.errorEl = this.shadowRoot.querySelector('.error');
     this.shadowRoot.querySelector('button').onclick = () => this._createShtoot();
     this.textarea.onkeydown = (e) => {
@@ -246,13 +254,27 @@ class ShtootPeh extends HTMLElement {
     return params.get('space');
   }
 
+  _inSpace(s) {
+    return this.space ? s.space === this.space : !s.space;
+  }
+
+  // At most one render per frame: history arrives as hundreds of messages.
+  _scheduleRender() {
+    if (this._renderQueued) return;
+    this._renderQueued = true;
+    requestAnimationFrame(() => {
+      this._renderQueued = false;
+      this._renderShtoots();
+    });
+  }
+
   _renderShtoots() {
+    this.loadingEl.hidden = !(this.waitingForSpace || this.shtoots.some(s => s._pending));
     if (this.waitingForSpace) return;
-    const filtered = this.shtoots.filter(s =>
-      this.space ? s.space === this.space : !s.space
-    );
+    const filtered = this.shtoots.filter(s => this._inSpace(s) && !s._pending && !s._deferred);
     this.listEl.innerHTML = filtered.map(s => {
-      const emoji = emojiFor(s.text);
+      if (s._emoji === undefined) s._emoji = emojiFor(s.text);
+      const emoji = s._emoji;
       let displayText = (emoji ? `${this._escapeHtml(emoji)} ` : '') + this._linkify(s.text);
       if (!s._encrypted && this._is1to1Space(this.space)) {
         displayText += '<span class="warn">⚠️</span>';
@@ -313,8 +335,7 @@ class ShtootPeh extends HTMLElement {
           // Push synchronously so array order matches receive order — async
           // decryption below can finish in a different order than messages arrive.
           this.shtoots.push(shtoot);
-          await this._decryptIfE2E(shtoot);
-          this._renderShtoots();
+          await this._prepare(shtoot);
           this._notify(shtoot);
         }
         if (msg.type === 'complete') {
@@ -342,6 +363,25 @@ class ShtootPeh extends HTMLElement {
     };
   }
 
+  // A shtoot is shown once decrypted (_pending until then). History outside the
+  // space on screen is never shown on this page, so it stays encrypted
+  // (_deferred); new shtoots are always decrypted, for notifications.
+  async _prepare(s) {
+    const isNew = Number(s.timestamp) > this.connectedAt;
+    s._deferred = !isNew && (this.waitingForSpace || !this._inSpace(s));
+    if (s._deferred) return;
+    s._pending = true;
+    this._scheduleRender();
+    try {
+      await this._decryptIfE2E(s);
+    } catch (_) {
+      // Shown as it is rather than hidden behind the loader forever.
+    } finally {
+      s._pending = false;
+      this._scheduleRender();
+    }
+  }
+
   async _decryptIfE2E(shtoot) {
     let isE2E = false;
     try {
@@ -349,7 +389,8 @@ class ShtootPeh extends HTMLElement {
       if (parsed && parsed.e2e === 1) isE2E = true;
     } catch (_) {}
     if (!isE2E) return;
-    const keys = this.cryptoKeys || await getStoredKeys(this.userID);
+    // One key lookup for the whole history, not one per message.
+    const keys = this.cryptoKeys || await (this._storedKeys ??= getStoredKeys(this.userID));
     if (!keys) return;
     try {
       shtoot.text = await decryptMessage(shtoot.text, keys.privateKey);

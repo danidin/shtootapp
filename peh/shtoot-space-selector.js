@@ -147,7 +147,11 @@ class ShtootSpaceSelector extends HTMLElement {
         }
         if (msg.type === 'next' && msg.id === '1' && msg.payload && msg.payload.data && msg.payload.data.shtootAdded) {
           this.shtoots.push(msg.payload.data.shtootAdded);
-          this._renderSpaces();
+          // At most one render per frame: history arrives as hundreds of messages.
+          if (!this.renderQueued) {
+            this.renderQueued = true;
+            requestAnimationFrame(() => { this.renderQueued = false; this._renderSpaces(); });
+          }
           this._scheduleDefaultSpace();
         }
       } catch (e) {

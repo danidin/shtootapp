@@ -7,7 +7,8 @@ const MIN_PROBABILITY = 0.4;
 let model = null;
 export const ready = fetch(new URL('./emoji-model.json', import.meta.url))
   .then(r => r.json())
-  .then(m => { model = m; })
+  // A malformed model means no emojis, never a broken message list.
+  .then(m => { if (Array.isArray(m.labels) && Array.isArray(m.bias) && m.weights) model = m; })
   .catch(() => {});
 
 // Must match features() in regesh/train.py exactly.
