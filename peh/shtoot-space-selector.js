@@ -41,10 +41,14 @@ class ShtootSpaceSelector extends HTMLElement {
     return JSON.parse(jsonPayload);
   }
 
+  // Ordered by each space's last message, oldest first. Shtoots arrive in
+  // Partzoof order, so re-adding a space moves it to the end.
   _getSpaces() {
     const spaces = new Set();
     this.shtoots.forEach(s => {
-      if (s.space) spaces.add(s.space);
+      if (!s.space) return;
+      spaces.delete(s.space);
+      spaces.add(s.space);
     });
     return Array.from(spaces);
   }
