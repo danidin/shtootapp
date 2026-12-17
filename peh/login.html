@@ -1,12 +1,16 @@
 <!DOCTYPE html>
 <html>
   <head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+      body { display: flex; flex-direction: column; align-items: center; margin-top: 30vh; }
+    </style>
     <script>
       if (localStorage.getItem('jwt')) {
         window.location = '/peh'
       }
     </script>
-    <script src="https://accounts.google.com/gsi/client" async></script>
+    <script src="https://accounts.google.com/gsi/client" defer></script>
     <script>   
       // Trades Google's ID token for an ozen session token (valid 7 days).
       async function handleCredentialResponse(response) {
@@ -50,6 +54,10 @@
       data-locale="en-US"
       data-logo_alignment="left">
     </div>
+    <script>
+      // Google's widest button, narrowed to fit a phone. Set before Google's script (deferred) draws it.
+      document.querySelector('.g_id_signin').dataset.width = Math.min(400, window.innerWidth - 32);
+    </script>
     <div id="error" style="color: #c00; margin-top: 12px;"></div>
   </body>
 </html>
