@@ -62,11 +62,15 @@ const filesToTransform = [
   'shtoot-add-contact.js',
   'gql.js',
   'config.js',
+  'emoji.js',
 ];
 
 for (const file of filesToTransform) {
   copyFile(path.join(PEH, file), path.join(OUT, file), rewritePaths);
 }
+
+// regesh's trained model, loaded by emoji.js.
+fs.copyFileSync(path.join(PEH, 'emoji-model.json'), path.join(OUT, 'emoji-model.json'));
 
 // Replace the script tags in index.html — they need .html-relative paths and we
 // inject the native-notification shim before shtoot-peh.js loads.

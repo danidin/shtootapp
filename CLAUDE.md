@@ -8,6 +8,7 @@ Real-time messaging/social communication application with a decentralized archit
 |-----------|-------------|
 | **ozen** | GraphQL backend (Apollo Server + TypeScript) with JWT auth, WebSocket subscriptions, and Kafka integration |
 | **meitar** | Notifications service: consumes `shtoot-said` and `fcm-token-*` events from Kafka and sends FCM push notifications |
+| **regesh** | Text → emoji model, trained in Python (`regesh/train.py`) and run on the device by `peh/emoji.js`, so encrypted messages get emojis too |
 | **peh** | Frontend built with vanilla Web Components - handles messaging UI, notifications, and real-time updates |
 | **ozen-gateway** | Nginx reverse proxy with SSL/TLS |
 
@@ -92,7 +93,7 @@ Encrypted messages stored in `text` field as JSON:
 ```
 
 ### Visual Indicators
-- Encrypted messages: 🔒 lock icon
+- Encrypted messages: no icon (their first character is the regesh emoji, if any)
 - Unencrypted in 1:1 space: ⚠️ red warning badge
 
 ### Key Setup (new device)

@@ -1,6 +1,7 @@
 import { initKeys, createNewKey, importKeyBundle, encryptForSpace, decryptMessage, getStoredKeys } from './crypto.js';
 import { gql } from './gql.js';
 import { GRAPHQL_URL, GRAPHQL_WS_URL } from './config.js';
+import { emojiFor, ready as emojiReady } from './emoji.js';
 
 class ShtootPeh extends HTMLElement {
   constructor() {
@@ -133,6 +134,7 @@ class ShtootPeh extends HTMLElement {
   }
 
   connectedCallback() {
+    emojiReady.then(() => this._renderShtoots());
     window.addEventListener('shtoot-space', () => {
       this.waitingForSpace = false;
       this.space = this._getSpaceFromRoute();
@@ -250,16 +252,13 @@ class ShtootPeh extends HTMLElement {
       this.space ? s.space === this.space : !s.space
     );
     this.listEl.innerHTML = filtered.map(s => {
-      let displayText;
-      if (s._encrypted) {
-        displayText = `🔒 ${this._linkify(s.text)}`;
-      } else if (this._is1to1Space(this.space)) {
-        displayText = `${this._linkify(s.text)}<span class="warn">⚠️</span>`;
-      } else {
-        displayText = this._linkify(s.text);
+      const emoji = emojiFor(s.text);
+      let displayText = (emoji ? `${this._escapeHtml(emoji)} ` : '') + this._linkify(s.text);
+      if (!s._encrypted && this._is1to1Space(this.space)) {
+        displayText += '<span class="warn">⚠️</span>';
       }
       return `<div class="shtoot${s.userID === this.userID ? ' mine' : ''}">
-        <span>${displayText}</span>
+        <div dir="auto">${displayText}</div>
         <div class="meta">${this._escapeHtml(s.userID)} @ ${new Date(Number(s.timestamp)).toLocaleTimeString()}</div>
       </div>`;
     }).join('');
