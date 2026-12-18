@@ -113,7 +113,15 @@ class ShtootUser extends HTMLElement {
         }
         .btn-primary:hover { background: #0052a3; }
         .error { color: red; font-size: 0.85em; margin-top: 6px; }
-        .app-version { margin-top: 12px; font-family: sans-serif; font-size: 12px; color: #888; }
+        /* Bottom right of the profile sidebar (.sidebar-right is its positioned box). */
+        .app-version {
+          position: absolute;
+          right: 12px;
+          bottom: calc(12px + env(safe-area-inset-bottom));
+          font-family: sans-serif;
+          font-size: 12px;
+          color: #888;
+        }
         .app-version:empty { display: none; }
       </style>
       <div class="user-badge">
