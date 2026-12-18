@@ -1,5 +1,5 @@
 import confluentKafka from '@confluentinc/kafka-javascript';
-import { shtoots, eventBus, SHTOOT_ADDED } from './resolvers.js';
+import { shtoots, eventBus, SHTOOT_ADDED, normalizeSpace } from './resolvers.js';
 import { Shtoot } from './entities.js';
 
 const { Kafka } = confluentKafka.KafkaJS;
@@ -38,7 +38,7 @@ const applyEvent = (key: string | undefined, valueStr: string | undefined, ts: n
   if (key === 'shtoot-said') {
     if (!value?.ID || shtootIDs.has(value.ID)) return;
     shtootIDs.add(value.ID);
-    const shtoot: Shtoot = { ...value, timestamp: ts };
+    const shtoot: Shtoot = { ...value, space: normalizeSpace(value.space), timestamp: ts };
     shtoots.push(shtoot);
     eventBus.emit(SHTOOT_ADDED, shtoot);
     return;

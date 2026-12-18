@@ -88,7 +88,8 @@ class ShtootAddContact extends HTMLElement {
   _addContact(email) {
     email = email.trim();
     if (!email) return;
-    const space = [this.userEmail, email].sort().join(',');
+    // Sorted and deduped like ozen does, so adding yourself gives a space of just you.
+    const space = [...new Set([this.userEmail, email])].sort().join(',');
     const params = new URLSearchParams(window.location.search);
     params.set('space', space);
     window.location.search = params.toString();

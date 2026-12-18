@@ -489,8 +489,9 @@ class ShtootPeh extends HTMLElement {
     }
   }
 
+  // You and one other, or you alone (notes to yourself, encrypted to your own key).
   _is1to1Space(space) {
-    return !!space && space.split(',').length === 2;
+    return !!space && space.split(',').length <= 2;
   }
 
   _getRecipientEmail(space) {

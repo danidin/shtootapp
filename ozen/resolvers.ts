@@ -21,6 +21,11 @@ const generateID = () => Math.random().toString(36).substring(2, 12);
 const canSee = (space: string | undefined, email: string | undefined) =>
   !space || (!!email && space.split(',').map(m => m.trim()).includes(email));
 
+// One spelling per space, so "b,a" and "a,b,a" are the same space as "a,b".
+// Applied to new shtoots and, in the consumer, to history from before this.
+export const normalizeSpace = (space: string | undefined) =>
+  [...new Set((space || '').split(',').map(m => m.trim()).filter(Boolean))].sort().join(',');
+
 export const resolvers = {
   Query: {
     users: () => users,
@@ -39,8 +44,9 @@ export const resolvers = {
       return user;
     },
     // The `userID` argument is ignored: the sender is the signed-in user.
-    createShtoot: async (_: any, { text, space }: { text: string, space?: string }, context: { user?: { email: string } }) => {
+    createShtoot: async (_: any, { text, space: rawSpace }: { text: string, space?: string }, context: { user?: { email: string } }) => {
       if (!context.user) throw new GraphQLError('Authentication required', { extensions: { code: 'UNAUTHENTICATED' } });
+      const space = normalizeSpace(rawSpace);
       if (!canSee(space, context.user.email)) {
         throw new GraphQLError('You are not a member of this space', {
           extensions: { code: 'FORBIDDEN', http: { status: 403 } }
