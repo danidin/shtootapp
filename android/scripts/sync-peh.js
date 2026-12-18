@@ -69,6 +69,16 @@ for (const file of filesToTransform) {
   copyFile(path.join(PEH, file), path.join(OUT, file), rewritePaths);
 }
 
+// Show the app's version at the bottom of the profile section.
+const gradle = fs.readFileSync(path.join(ROOT, 'android', 'app', 'build.gradle'), 'utf8');
+const versionCode = gradle.match(/versionCode\s+(\d+)/)[1];
+const versionName = gradle.match(/versionName\s+"([^"]+)"/)[1];
+const userJs = path.join(OUT, 'shtoot-user.js');
+const placeholder = '<div class="app-version"></div>';
+const userSrc = fs.readFileSync(userJs, 'utf8');
+if (!userSrc.includes(placeholder)) throw new Error(`${placeholder} not found in shtoot-user.js`);
+fs.writeFileSync(userJs, userSrc.replace(placeholder, `<div class="app-version">Version ${versionName} (${versionCode})</div>`));
+
 // regesh's trained model, loaded by emoji.js.
 fs.copyFileSync(path.join(PEH, 'emoji-model.json'), path.join(OUT, 'emoji-model.json'));
 

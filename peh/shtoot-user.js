@@ -113,6 +113,8 @@ class ShtootUser extends HTMLElement {
         }
         .btn-primary:hover { background: #0052a3; }
         .error { color: red; font-size: 0.85em; margin-top: 6px; }
+        .app-version { margin-top: 12px; font-family: sans-serif; font-size: 12px; color: #888; }
+        .app-version:empty { display: none; }
       </style>
       <div class="user-badge">
         ${this.picture ? `<img class="avatar" src="${this._escapeHtml(this.picture)}" alt="avatar">` : '<div class="avatar"></div>'}
@@ -124,6 +126,8 @@ class ShtootUser extends HTMLElement {
       <button id="logout">Log Out</button>
       <button id="export-key">Export key…</button>
       <button id="import-key">Import key…</button>
+      <!-- Filled in by the Android build (android/scripts/sync-peh.js); empty on the web. -->
+      <div class="app-version"></div>
 
       <div class="modal" id="export-modal">
         <div class="modal-content">

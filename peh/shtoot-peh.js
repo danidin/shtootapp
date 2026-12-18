@@ -47,7 +47,7 @@ class ShtootPeh extends HTMLElement {
         @media (pointer: coarse) {
           textarea { resize: none; }
         }
-        .meta { font-size: 0.8em; color: #888; }
+        .meta { font-size: 0.8em; color: #888; margin-top: 4px; }
         .loading { color: #888; font-size: 0.9em; padding: 4px 6px; }
         .error { color: red; font-size: 0.9em; }
         .warn { color: red; font-size: 0.85em; margin-left: 4px; }
