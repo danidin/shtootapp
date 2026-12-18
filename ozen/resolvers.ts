@@ -23,6 +23,7 @@ const canSee = (space: string | undefined, email: string | undefined) =>
 
 // One spelling per space, so "b,a" and "a,b,a" are the same space as "a,b".
 // Applied to new shtoots and, in the consumer, to history from before this.
+// peh/shtoot-add-contact.js builds new spaces the same way: keep the two in step.
 export const normalizeSpace = (space: string | undefined) =>
   [...new Set((space || '').split(',').map(m => m.trim()).filter(Boolean))].sort().join(',');
 
