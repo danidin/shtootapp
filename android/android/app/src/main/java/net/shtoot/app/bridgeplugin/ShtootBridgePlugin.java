@@ -9,6 +9,8 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import net.shtoot.app.fcm.ShtootMessagingService;
+
 @CapacitorPlugin(name = "ShtootBridge")
 public class ShtootBridgePlugin extends Plugin {
 
@@ -21,6 +23,8 @@ public class ShtootBridgePlugin extends Plugin {
         String space = call.getString("space", "");
         SharedPreferences prefs = getContext().getSharedPreferences(PREF_FILE, Context.MODE_PRIVATE);
         prefs.edit().putString(PREF_CURRENT_SPACE, space == null ? "" : space).apply();
+        // Reported while the space is on screen, so its notification is read.
+        ShtootMessagingService.cancelSpace(getContext(), space);
         JSObject res = new JSObject();
         res.put("ok", true);
         call.resolve(res);

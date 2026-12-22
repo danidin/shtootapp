@@ -7,10 +7,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.service.notification.StatusBarNotification;
+import android.text.TextUtils;
 import android.util.Log;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
+import androidx.core.app.Person;
 
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
@@ -20,6 +23,8 @@ import net.shtoot.app.R;
 import net.shtoot.app.bridgeplugin.ShtootBridgePlugin;
 import net.shtoot.app.cryptoplugin.CryptoStore;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 public class ShtootMessagingService extends FirebaseMessagingService {
@@ -47,7 +52,7 @@ public class ShtootMessagingService extends FirebaseMessagingService {
         String shtootId = data.get("shtootId");
 
         String body = resolveBody(targetUser, payload);
-        String title = senderID != null ? senderID : "Shtoot";
+        int notificationId = notificationId(space);
 
         Intent intent = new Intent(this, MainActivity.class);
         intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -58,26 +63,69 @@ public class ShtootMessagingService extends FirebaseMessagingService {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             piFlags |= PendingIntent.FLAG_IMMUTABLE;
         }
-        PendingIntent pendingIntent = PendingIntent.getActivity(
-                this, shtootId != null ? shtootId.hashCode() : 0, intent, piFlags
-        );
+        PendingIntent pendingIntent = PendingIntent.getActivity(this, notificationId, intent, piFlags);
+
+        // One notification per space: each new message is added to the space's
+        // conversation, read back from the notification already showing (none
+        // after it was tapped, dismissed or the space opened in the app).
+        NotificationCompat.MessagingStyle style = activeStyle(notificationId);
+        if (style == null) {
+            style = new NotificationCompat.MessagingStyle(
+                    new Person.Builder().setName("You").setKey(targetUser != null ? targetUser : "me").build());
+        }
+        List<String> others = otherMembers(space, targetUser);
+        if (others.size() > 1) {
+            style.setGroupConversation(true);
+            style.setConversationTitle(TextUtils.join(", ", others));
+        }
+        String sender = senderID != null ? senderID : "Shtoot";
+        style.addMessage(body, System.currentTimeMillis(),
+                new Person.Builder().setName(sender).setKey(sender).build());
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle(title)
-                .setContentText(body)
+                .setStyle(style)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(pendingIntent);
 
         try {
-            NotificationManagerCompat.from(this).notify(
-                    shtootId != null ? shtootId.hashCode() : (int) System.currentTimeMillis(),
-                    builder.build()
-            );
+            NotificationManagerCompat.from(this).notify(notificationId, builder.build());
         } catch (SecurityException e) {
             Log.w(TAG, "POST_NOTIFICATIONS not granted", e);
         }
+    }
+
+    private static int notificationId(String space) {
+        return (space == null ? "" : space).hashCode();
+    }
+
+    // The conversation in the space's notification, if one is showing.
+    private NotificationCompat.MessagingStyle activeStyle(int notificationId) {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return null;
+        for (StatusBarNotification sbn : nm.getActiveNotifications()) {
+            if (sbn.getId() == notificationId) {
+                return NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(sbn.getNotification());
+            }
+        }
+        return null;
+    }
+
+    private static List<String> otherMembers(String space, String me) {
+        List<String> others = new ArrayList<>();
+        if (space == null) return others;
+        for (String m : space.split(",")) {
+            String member = m.trim();
+            if (!member.isEmpty() && !member.equals(me)) others.add(member);
+        }
+        return others;
+    }
+
+    // Called when the user is looking at the space in the app: its messages are on screen.
+    public static void cancelSpace(Context ctx, String space) {
+        NotificationManagerCompat.from(ctx).cancel(notificationId(space));
     }
 
     private String resolveBody(String targetUser, String payload) {
