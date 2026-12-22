@@ -21,8 +21,9 @@ services:
     ports:
       - "443:443"
     environment:
-      # The Caddyfile's site address.
+      # The Caddyfile's site addresses.
       - "OZEN_HOST=${OZEN_HOST:?OZEN_HOST missing, set it in michaelserv/.env}"
+      - "BORIS_HOST=${BORIS_HOST:?BORIS_HOST missing, set it in michaelserv/.env}"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

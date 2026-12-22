@@ -21,8 +21,8 @@ in ozen.
 ## Step 1: boris signs, everyone else only checks
 
 ```
-client ──Google ID token──► POST /auth ─┐  Caddy routes /auth to boris
-                                        ▼
+client ──Google ID token──► POST boris.shtoot.net/auth ─┐
+                                                         ▼
                                       boris ── verifies with Google
                                         │      signs EdDSA session (kid in header)
                                         │
@@ -51,10 +51,11 @@ client ──Google ID token──► POST /auth ─┐  Caddy routes /auth to b
     closes the "No public key found" window after a deploy.)
   - Never calls boris. If boris is down, nobody can sign in, but existing
     sessions keep working.
-- **Routing**: on michaelserv, Caddy sends `ozen.shtoot.net/auth` to boris and
-  everything else to ozen. The production clients don't change.
-  `peh/config.js` names `AUTH_URL` separately so that `?dev=true` reaches the
-  local boris on port 4100.
+- **Routing**: boris has its own host, `boris.shtoot.net` (`AUTH_URL` in
+  `peh/config.js`; `?dev=true` uses the local boris on port 4100). Caddy on
+  michaelserv serves it next to `ozen.shtoot.net`. Android apps up to
+  versionCode 23 still post to `ozen.shtoot.net/auth`, so Caddy sends that path
+  to boris too, until no one runs them; then that rule can go.
 - **Switchover**: tokens signed with `SESSION_SECRET` stop working when the new
   ozen starts, so everyone signs in once.
 
