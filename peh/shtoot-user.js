@@ -25,7 +25,7 @@ class ShtootUser extends HTMLElement {
           width: 40px;
           height: 40px;
           border-radius: 50%;
-          background: #ccc;
+          background: light-dark(#ccc, #444);
         }
         .user-info {
           display: flex;
@@ -37,20 +37,20 @@ class ShtootUser extends HTMLElement {
         }
         .user-email {
           font-size: 12px;
-          color: #666;
+          color: light-dark(#666, #aaa);
         }
         button {
           margin-top: 8px;
           padding: 6px 12px;
           cursor: pointer;
-          border: 1px solid #ccc;
-          background: #fff;
+          border: 1px solid light-dark(#ccc, #444);
+          background: light-dark(white, #1e1e1e);
           border-radius: 4px;
           display: block;
           width: 100%;
           text-align: left;
         }
-        button:hover { background: #f0f0f0; }
+        button:hover { background: light-dark(#f0f0f0, #2a2a2a); }
         .modal {
           display: none;
           position: fixed;
@@ -62,7 +62,7 @@ class ShtootUser extends HTMLElement {
         }
         .modal.open { display: flex; }
         .modal-content {
-          background: white;
+          background: light-dark(white, #1e1e1e);
           padding: 20px;
           border-radius: 8px;
           max-width: 420px;
@@ -86,7 +86,7 @@ class ShtootUser extends HTMLElement {
           box-sizing: border-box;
           font-size: 18px;
           letter-spacing: 4px;
-          border: 1px solid #ccc;
+          border: 1px solid light-dark(#ccc, #444);
           border-radius: 4px;
         }
         .pin {
@@ -94,7 +94,7 @@ class ShtootUser extends HTMLElement {
           font-weight: bold;
           letter-spacing: 6px;
           margin: 8px 0;
-          color: #0066cc;
+          color: light-dark(#0066cc, #6ab0ff);
         }
         .btn-row {
           display: flex;

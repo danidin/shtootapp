@@ -25,9 +25,9 @@ class ShtootPeh extends HTMLElement {
       <style>
         :host { display: flex; flex-direction: column; height: 100%; }
         .shtoots { flex: 1; overflow-y: auto; margin-bottom: 10px; padding: 6px; font-family: sans-serif; }
-        .shtoot { border: 1px solid #eee; padding: 4px 6px; border-radius: 4px; margin-bottom: 4px; background: white; }
-        .shtoot.mine { background: #e3f2fd; }
-        .shtoot a { color: #0066cc; text-decoration: none; }
+        .shtoot { border: 1px solid light-dark(#eee, #333); padding: 4px 6px; border-radius: 4px; margin-bottom: 4px; background: light-dark(white, #1e1e1e); }
+        .shtoot.mine { background: light-dark(#e3f2fd, #1e3a5f); }
+        .shtoot a { color: light-dark(#0066cc, #6ab0ff); text-decoration: none; }
         .shtoot a:hover { text-decoration: underline; }
         textarea { width: 100%; min-height: 2.5em; font-family: inherit; margin-bottom: 0.5em; box-sizing: border-box; }
         button {
@@ -62,7 +62,7 @@ class ShtootPeh extends HTMLElement {
         }
         .key-setup.open { display: flex; }
         .key-setup-card {
-          background: white;
+          background: light-dark(white, #1e1e1e);
           padding: 28px;
           border-radius: 10px;
           max-width: 400px;
@@ -70,19 +70,19 @@ class ShtootPeh extends HTMLElement {
           font-family: sans-serif;
         }
         .key-setup-card h2 { margin-top: 0; font-size: 18px; }
-        .key-setup-card p { font-size: 13px; color: #444; }
+        .key-setup-card p { font-size: 13px; color: light-dark(#444, #bbb); }
         .key-setup-card .choice { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
         .key-setup-card .choice button {
           padding: 12px;
           font-size: 14px;
           border-radius: 6px;
           cursor: pointer;
-          border: 1px solid #0066cc;
+          border: 1px solid light-dark(#0066cc, #6ab0ff);
         }
         .key-setup-card .choice .primary { background: #0066cc; color: white; }
         .key-setup-card .choice .primary:hover { background: #0052a3; }
-        .key-setup-card .choice .secondary { background: white; color: #0066cc; }
-        .key-setup-card .choice .secondary:hover { background: #f0f0f0; }
+        .key-setup-card .choice .secondary { background: light-dark(white, #1e1e1e); color: light-dark(#0066cc, #6ab0ff); }
+        .key-setup-card .choice .secondary:hover { background: light-dark(#f0f0f0, #2a2a2a); }
         .key-setup-card textarea {
           width: 100%;
           height: 80px;
@@ -99,7 +99,7 @@ class ShtootPeh extends HTMLElement {
           box-sizing: border-box;
           font-size: 18px;
           letter-spacing: 4px;
-          border: 1px solid #ccc;
+          border: 1px solid light-dark(#ccc, #444);
           border-radius: 4px;
         }
         .key-setup-card .btn-row { display: flex; gap: 8px; margin-top: 10px; }

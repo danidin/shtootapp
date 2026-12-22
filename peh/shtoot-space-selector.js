@@ -14,9 +14,9 @@ class ShtootSpaceSelector extends HTMLElement {
       <style>
         :host { display: block; }
         .space-list { list-style: none; margin: 0; padding: 0; font-family: sans-serif; }
-        .space-item { padding: 8px 12px; cursor: pointer; border-bottom: 1px solid #eee; }
-        .space-item:hover { background: #f0f0f0; }
-        .space-item.active { background: #e0e7ff; }
+        .space-item { padding: 8px 12px; cursor: pointer; border-bottom: 1px solid light-dark(#eee, #333); }
+        .space-item:hover { background: light-dark(#f0f0f0, #2a2a2a); }
+        .space-item.active { background: light-dark(#e0e7ff, #2a3550); }
       </style>
       <ul class="space-list"></ul>
     `;

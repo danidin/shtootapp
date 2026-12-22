@@ -21,13 +21,13 @@
     }
     .sidebar-left {
       width: 250px;
-      border-right: 1px solid #ccc;
+      border-right: 1px solid light-dark(#ccc, #444);
       overflow-y: auto;
     }
     .sidebar-right {
       position: relative;
       width: 200px;
-      border-left: 1px solid #ccc;
+      border-left: 1px solid light-dark(#ccc, #444);
       padding: 12px;
     }
     main {
@@ -41,18 +41,18 @@
     .mobile-header {
       display: none;
       padding: 6px 10px;
-      border-bottom: 1px solid #ccc;
+      border-bottom: 1px solid light-dark(#ccc, #444);
       justify-content: space-between;
       position: sticky;
       top: 0;
-      background: white;
+      background: light-dark(white, #121212);
       z-index: 5;
     }
     .mobile-header button {
       padding: 4px 10px;
       background: none;
-      color: #0066cc;
-      border: 1px solid #0066cc;
+      color: light-dark(#0066cc, #6ab0ff);
+      border: 1px solid light-dark(#0066cc, #6ab0ff);
       border-radius: 4px;
       cursor: pointer;
       font-size: 12px;
@@ -67,7 +67,7 @@
       color: inherit;
       font-size: 14px;
     }
-    .space-button svg { flex: none; color: #0066cc; }
+    .space-button svg { flex: none; color: light-dark(#0066cc, #6ab0ff); }
     .space-button .avatar {
       flex: none;
       width: 28px;
@@ -100,7 +100,7 @@
         position: fixed;
         top: 0;
         bottom: 0;
-        background: white;
+        background: light-dark(white, #121212);
         z-index: 10;
         transform: translateX(-100%);
         transition: transform 0.2s ease;

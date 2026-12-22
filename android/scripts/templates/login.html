@@ -2,6 +2,8 @@
 <html>
   <head>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- Light or dark, following the system. -->
+    <meta name="color-scheme" content="light dark">
     <title>Shtoot — Sign in</title>
     <style>
       body {
@@ -16,7 +18,7 @@
         box-sizing: border-box;
       }
       h1 { font-size: 28px; margin-bottom: 8px; }
-      p { color: #555; margin-top: 0; text-align: center; }
+      p { color: light-dark(#555, #bbb); margin-top: 0; text-align: center; }
       button {
         padding: 14px 28px;
         background: #0066cc;
@@ -28,7 +30,7 @@
         cursor: pointer;
       }
       button:disabled { background: #888; }
-      .error { color: #c00; font-size: 14px; margin-top: 12px; min-height: 1em; text-align: center; }
+      .error { color: light-dark(#c00, #ff6b6b); font-size: 14px; margin-top: 12px; min-height: 1em; text-align: center; }
     </style>
   </head>
   <body>

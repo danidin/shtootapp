@@ -7,18 +7,18 @@ class ShtootAddContact extends HTMLElement {
     this.showInput = false;
     this.shadowRoot.innerHTML = `
       <style>
-        :host { display: block; padding: 8px 12px; border-bottom: 1px solid #eee; }
+        :host { display: block; padding: 8px 12px; border-bottom: 1px solid light-dark(#eee, #333); }
         .add-btn {
           background: none;
-          border: 1px dashed #0066cc;
-          color: #0066cc;
+          border: 1px dashed light-dark(#0066cc, #6ab0ff);
+          color: light-dark(#0066cc, #6ab0ff);
           padding: 8px 12px;
           width: 100%;
           cursor: pointer;
           border-radius: 4px;
           font-size: 14px;
         }
-        .add-btn:hover { background: #f0f7ff; }
+        .add-btn:hover { background: light-dark(#f0f7ff, #1e2a3a); }
         .input-row {
           display: none;
           gap: 8px;
@@ -28,7 +28,7 @@ class ShtootAddContact extends HTMLElement {
           flex: 1;
           min-width: 0;
           padding: 8px;
-          border: 1px solid #ccc;
+          border: 1px solid light-dark(#ccc, #444);
           border-radius: 4px;
           font-size: 14px;
           box-sizing: border-box;
