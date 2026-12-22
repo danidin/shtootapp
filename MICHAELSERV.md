@@ -50,7 +50,7 @@ project network (`kafka:29092`, `ozen:4000`). `include` resolves each base file 
 `build: .` and the Firebase SA mount in `meitar/` still work.
 
 To check the merged result, run `cd michaelserv && docker compose config`. This needs Compose 2.24 or newer. It must show
-`SESSION_SECRET` (from `ozen/.env`); ozen refuses to start without it.
+`BORIS_SIGNING_KEY` (from `boris/.env`); boris refuses to start without it.
 
 ### `deploy.sh`
 
@@ -164,15 +164,16 @@ boot. Shtoots said while it's down or restarting get no push (they still show up
 
 # Handoff
 
-## Authentication (deployed by 2026-12-15)
+## Authentication (moved to boris on 2026-12-22, see AUTH.md)
 
-- Sign-in sends Google's ID token to `POST /auth`. ozen verifies it once and returns its own session token, valid 7 days
+- Sign-in sends Google's ID token to `POST boris.shtoot.net/auth`. boris verifies it once and returns a session token,
+  valid 7 days, signed with its private key. ozen checks sessions with the public key boris announces on Partzoof
   (`ozen/auth.ts`). GraphQL, the WebSocket and `POST /key` accept only that token; `/key` also requires the session's
   email to match. `createShtoot` takes the sender from the session.
 - Every rejection is a plain 403 (GraphQL: `UNAUTHENTICATED`, WebSocket: close code 4403), which sends the client back to
   login.
-- `SESSION_SECRET` lives in `ozen/.env` (gitignored, copied by `deploy.sh`). Changing it signs everyone out, which is
-  also how to revoke stolen sessions.
+- `BORIS_SIGNING_KEY` lives in `boris/.env` (gitignored, copied by `deploy.sh`). Changing it signs everyone out, which
+  is also how to revoke stolen sessions.
 
 ## Android / Play
 
@@ -200,7 +201,7 @@ These are not in git. Copy them privately, and never commit them:
 | What | Needed for |
 |---|---|
 | `hosts.conf` | `deploy.sh`, `oci-ssh.sh` |
-| `ozen/.env` (`SESSION_SECRET`) | deploying ozen |
+| `boris/.env` (`BORIS_SIGNING_KEY`) | deploying boris |
 | `meitar/shtootapp-firebase-adminsdk-fbsvc-e2602d4006.json` | push notifications, and deploying meitar |
 | `~/.ssh/oci-key`, `~/.ssh/bastion-key`, the key named by `MICHAELSERV_KEY`, and the OCI API config (`~/.oci`) | server access |
 | `~/.android/shtoot-upload.jks` and the `SHTOOT_UPLOAD_*` lines in `~/.gradle/gradle.properties` | Play release builds |

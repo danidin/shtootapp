@@ -82,8 +82,8 @@ boris makes a throwaway key if none is set.
 picks up the `/auth` route. boris announces its key when it starts. ozen only
 serves once it has caught up with Partzoof, so it knows the key before the first
 client arrives (on the very first deploy the key can arrive a moment after ozen
-is up; everyone is signing in again then anyway). `SESSION_SECRET` in
-`ozen/.env` is no longer read and can be deleted.
+is up; everyone is signing in again then anyway). Deployed 2026-12-22;
+`ozen/.env`, which held only `SESSION_SECRET`, is gone.
 
 ## Later steps (not started)
 

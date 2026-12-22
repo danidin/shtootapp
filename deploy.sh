@@ -177,7 +177,7 @@ deploy_michaelserv() {
   : "${MICHAELSERV_KEY:?MICHAELSERV_KEY not set in hosts.conf}"
   echo "==> Deploying michaelserv..."
   # One SSH connection for the whole deploy: the box requires an authenticator code per login.
-  # boris/.env (the session signing key) travels with boris/, like ozen/.env.
+  # boris/.env (the session signing key) travels with boris/.
   # Caddy is restarted because the Caddyfile is re-copied: the running container would keep the old file.
   tar -czf - -C "$SCRIPT_DIR" \
     --exclude=node_modules \
