@@ -12,14 +12,14 @@
     </script>
     <script src="https://accounts.google.com/gsi/client" defer></script>
     <script>   
-      // Trades Google's ID token for an ozen session token (valid 7 days).
+      // Trades Google's ID token for a session token from boris (valid 7 days).
       async function handleCredentialResponse(response) {
         const errEl = document.getElementById('error');
         errEl.textContent = '';
         try {
           // Dynamic import: this is a classic script, so Google's sign-in can find the callback by name.
-          const { OZEN_URL } = await import('/peh/config.js');
-          const res = await fetch(`${OZEN_URL}/auth`, {
+          const { AUTH_URL } = await import('/peh/config.js');
+          const res = await fetch(`${AUTH_URL}/auth`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ credential: response.credential }),

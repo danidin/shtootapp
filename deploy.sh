@@ -170,21 +170,24 @@ deploy_partzoof() {
   echo "==> partzoof deployed."
 }
 
-# Single box running partzoof + ozen + meitar + Caddy (see michaelserv/docker-compose.yml)
+# Single box running partzoof + ozen + meitar + boris + Caddy (see michaelserv/docker-compose.yml)
 deploy_michaelserv() {
   : "${MICHAELSERV_SSH:?MICHAELSERV_SSH not set in hosts.conf}"
   : "${MICHAELSERV_PORT:?MICHAELSERV_PORT not set in hosts.conf}"
   : "${MICHAELSERV_KEY:?MICHAELSERV_KEY not set in hosts.conf}"
   echo "==> Deploying michaelserv..."
   # One SSH connection for the whole deploy: the box requires an authenticator code per login.
+  # boris/.env (the session signing key) travels with boris/, like ozen/.env.
+  # Caddy is restarted because the Caddyfile is re-copied: the running container would keep the old file.
   tar -czf - -C "$SCRIPT_DIR" \
     --exclude=node_modules \
     --exclude='.git' \
-    ozen meitar partzoof michaelserv \
+    ozen meitar partzoof boris michaelserv \
     | ssh -p "$MICHAELSERV_PORT" -i "$MICHAELSERV_KEY" "$MICHAELSERV_SSH" \
-      "rm -rf ~/shtoot/ozen ~/shtoot/meitar ~/shtoot/partzoof ~/shtoot/michaelserv && mkdir -p ~/shtoot \
+      "rm -rf ~/shtoot/ozen ~/shtoot/meitar ~/shtoot/partzoof ~/shtoot/boris ~/shtoot/michaelserv && mkdir -p ~/shtoot \
        && tar -xzf - -C ~/shtoot \
-       && cd ~/shtoot/michaelserv && docker compose up -d --build"
+       && cd ~/shtoot/michaelserv && docker compose up -d --build \
+       && docker compose restart caddy"
   echo "==> michaelserv deployed."
 }
 

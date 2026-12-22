@@ -5,5 +5,11 @@
 			disable_http_challenge
 		}
 	}
-	reverse_proxy ozen:4000
+	# Sign-in goes to boris (see AUTH.md); everything else to ozen.
+	handle /auth {
+		reverse_proxy boris:4100
+	}
+	handle {
+		reverse_proxy ozen:4000
+	}
 }

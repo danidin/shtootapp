@@ -13,7 +13,5 @@ services:
       - OZEN_HOST=149.81.7.230
       - OZEN_PORT=4000
       - OZEN_WS_PROTOCOL=wss
-      # From ozen/.env (gitignored, copied by deploy.sh). Same value on every server.
-      - "SESSION_SECRET=${SESSION_SECRET:?SESSION_SECRET missing, set it in ozen/.env}"
     ports:
       - "4000:4000"

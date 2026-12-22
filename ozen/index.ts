@@ -8,7 +8,7 @@ import { typeDefs } from './typeDefs.js';
 import { resolvers } from './resolvers.js';
 import { startKafkaConsumer, publicKeys } from './partzoof-consumer.js';
 import { startKafkaProducer, sendKeyCreatedEvent } from './partzoof-producer.js';
-import { createSession, verifySession, bearerToken } from './auth.js';
+import { verifySession, bearerToken } from './auth.js';
 
 const PROTOCOL = process.env.OZEN_PROTOCOL;
 const WS_PROTOCOL = process.env.OZEN_WS_PROTOCOL;
@@ -52,15 +52,6 @@ const startServer = async () => {
     // Applied when the event comes back from Partzoof, the source of truth.
     await sendKeyCreatedEvent(email, publicKey);
     res.json({ ok: true });
-  });
-
-  // Sign-in: trades a Google ID token for an ozen session token.
-  app.post('/auth', async (req: any, res: any) => {
-    const token = await createSession(req.body?.credential);
-    if (!token) {
-      return res.status(403).json({ error: 'forbidden' });
-    }
-    res.json({ token });
   });
 
   const schema = makeExecutableSchema({ typeDefs, resolvers });

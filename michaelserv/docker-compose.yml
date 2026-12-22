@@ -1,4 +1,4 @@
-# Single-box deployment: partzoof + ozen + meitar + Caddy on michaelserv7.
+# Single-box deployment: partzoof + ozen + meitar + boris + Caddy on michaelserv7.
 # Reuses the OCI compose files; the *.override.yml files adapt them to one host.
 include:
   - path:
@@ -10,6 +10,8 @@ include:
   - path:
       - ../meitar/docker-compose.yml
       - ./meitar.override.yml
+  # boris runs only here, so its own compose file already fits this box.
+  - path: ../boris/docker-compose.yml
 
 services:
   caddy:

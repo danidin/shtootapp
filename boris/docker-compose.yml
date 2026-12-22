@@ -1,0 +1,12 @@
+version: '3.8'
+services:
+  boris:
+    build:
+      context: .
+    container_name: boris
+    restart: unless-stopped
+    environment:
+      - KAFKA_BROKER=kafka:29092
+      - BORIS_PORT=4100
+      # From boris/.env (gitignored, copied by deploy.sh). See AUTH.md.
+      - "BORIS_SIGNING_KEY=${BORIS_SIGNING_KEY:?BORIS_SIGNING_KEY missing, set it in boris/.env}"
