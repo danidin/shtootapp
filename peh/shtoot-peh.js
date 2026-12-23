@@ -1,6 +1,6 @@
 import { initKeys, createNewKey, importKeyBundle, encryptForSpace, decryptMessage, getStoredKeys } from './crypto.js';
 import { gql } from './gql.js';
-import { GRAPHQL_URL, GRAPHQL_WS_URL } from './config.js';
+import { GRAPHQL_URL, GRAPHQL_WS_URL, MEDIA_URL } from './config.js';
 import { emojiFor, ready as emojiReady } from './emoji.js';
 
 class ShtootPeh extends HTMLElement {
@@ -51,6 +51,49 @@ class ShtootPeh extends HTMLElement {
         .loading { color: #888; font-size: 0.9em; padding: 4px 6px; }
         .error { color: red; font-size: 0.9em; }
         .warn { color: red; font-size: 0.85em; margin-left: 4px; }
+        /* The compose box looks like one textarea and holds the photo preview, the text
+           and the attach button. It takes the direction of what is typed, so the button
+           sits at the end of the text: right for English, left for Hebrew. */
+        .composer {
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+          border: 1px solid light-dark(#767676, #858585);
+          border-radius: 4px;
+          padding: 4px;
+          margin-bottom: 0.5em;
+          background: Field;
+        }
+        .composer:focus-within { outline: 2px solid light-dark(#0066cc, #6ab0ff); outline-offset: -1px; }
+        .composer:has(textarea:dir(rtl)) { direction: rtl; }
+        .compose-row { display: flex; align-items: flex-end; gap: 4px; }
+        .composer textarea { flex: 1; min-width: 0; border: none; outline: none; background: transparent; margin: 0; padding: 2px; }
+        .composer button { padding: 4px; background: none; border-radius: 50%; }
+        .composer button:hover, .composer button:active { background: light-dark(#f0f0f0, #2a2a2a); }
+        .composer .attach { flex: none; display: flex; color: light-dark(#0066cc, #6ab0ff); }
+        .preview { position: relative; align-self: flex-start; }
+        .preview[hidden] { display: none; }
+        .preview img { display: block; max-height: 80px; max-width: 120px; border-radius: 4px; }
+        .composer .preview .remove {
+          position: absolute;
+          top: 2px;
+          inset-inline-end: 2px;
+          width: 22px;
+          height: 22px;
+          padding: 0;
+          background: rgba(0,0,0,0.6);
+          color: white;
+          font-size: 12px;
+          line-height: 22px;
+        }
+        /* A shtoot's photo: a grey box until it has loaded. */
+        .photo { margin-top: 4px; width: 200px; height: 120px; border-radius: 4px; background: light-dark(#f0f0f0, #2a2a2a); }
+        .photo.loaded { width: auto; height: auto; background: none; }
+        .photo.failed { display: flex; align-items: center; justify-content: center; color: #888; font-size: 0.85em; }
+        .photo img { display: block; max-width: 100%; max-height: 300px; border-radius: 4px; cursor: zoom-in; }
+        .viewer { position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 300; display: flex; align-items: center; justify-content: center; cursor: zoom-out; }
+        .viewer[hidden] { display: none; }
+        .viewer img { max-width: 100%; max-height: 100%; }
         .key-setup {
           display: none;
           position: fixed;
@@ -108,9 +151,22 @@ class ShtootPeh extends HTMLElement {
       </style>
       <div class="shtoots"></div>
       <div class="loading" hidden>Loading messages…</div>
-      <textarea dir="auto" placeholder="Say a Shtoot..."></textarea><br/>
-      <button>Send</button>
+      <div class="composer">
+        <div class="preview" hidden>
+          <img alt="Photo to send">
+          <button class="remove" aria-label="Remove photo">✕</button>
+        </div>
+        <div class="compose-row">
+          <textarea dir="auto" placeholder="Say a Shtoot..."></textarea>
+          <button class="attach" aria-label="Add photo" title="Add photo">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+          </button>
+        </div>
+        <input type="file" accept="image/*" hidden>
+      </div>
+      <button class="send">Send</button>
       <div class="error"></div>
+      <div class="viewer" hidden><img alt=""></div>
 
       <div class="key-setup" id="key-setup">
         <div class="key-setup-card">
@@ -151,7 +207,27 @@ class ShtootPeh extends HTMLElement {
     this.listEl = this.shadowRoot.querySelector('.shtoots');
     this.loadingEl = this.shadowRoot.querySelector('.loading');
     this.errorEl = this.shadowRoot.querySelector('.error');
-    this.shadowRoot.querySelector('button').onclick = () => this._createShtoot();
+    this.shadowRoot.querySelector('.send').onclick = () => this._createShtoot();
+    this.attachment = null;
+    this._mediaUrls = new Map();
+    this.previewEl = this.shadowRoot.querySelector('.preview');
+    this.attachBtn = this.shadowRoot.querySelector('.attach');
+    const fileInput = this.shadowRoot.querySelector('input[type=file]');
+    this.attachBtn.onclick = () => fileInput.click();
+    fileInput.onchange = () => {
+      const file = fileInput.files[0];
+      fileInput.value = '';
+      if (file) this._attach(file);
+    };
+    this.shadowRoot.querySelector('.remove').onclick = () => this._clearAttachment();
+    const viewer = this.shadowRoot.querySelector('.viewer');
+    viewer.onclick = () => { viewer.hidden = true; };
+    this.listEl.addEventListener('click', (e) => {
+      const img = e.target.closest('.photo img');
+      if (!img) return;
+      viewer.querySelector('img').src = img.src;
+      viewer.hidden = false;
+    });
     this.textarea.onkeydown = (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
@@ -215,7 +291,7 @@ class ShtootPeh extends HTMLElement {
   _notify(shtoot) {
     if ('Notification' in window && Notification.permission === 'granted' && shtoot.userID !== this.userID && shtoot.timestamp > this.connectedAt) {
       const options = {
-        body: shtoot.text,
+        body: shtoot.text || (shtoot.media ? '📷 Photo' : ''),
         tag: shtoot.ID
       };
       if (this.swRegistration) {
@@ -273,6 +349,8 @@ class ShtootPeh extends HTMLElement {
     if (this.waitingForSpace) return;
     const filtered = this.shtoots.filter(s => this._inSpace(s) && !s._pending && !s._deferred);
     const oneToOne = this._is1to1Space(this.space);
+    // Photos in 1:1 spaces must be encrypted, which comes next (MEDIA.md step 4).
+    this.attachBtn.hidden = oneToOne;
     this.listEl.innerHTML = filtered.map(s => {
       const mine = s.userID === this.userID;
       // The sender is only news in a group: in 1:1 it's whoever isn't you.
@@ -283,12 +361,92 @@ class ShtootPeh extends HTMLElement {
       if (!s._encrypted && oneToOne) {
         displayText += '<span class="warn">⚠️</span>';
       }
+      const photo = s.media ? `<div class="photo" data-media="${this._escapeHtml(s.media.id)}"></div>` : '';
       return `<div class="shtoot${mine ? ' mine' : ''}">
-        <div dir="auto">${displayText}</div>
+        ${displayText ? `<div dir="auto">${displayText}</div>` : ''}
+        ${photo}
         <div class="meta">${sender}${new Date(Number(s.timestamp)).toLocaleString()}</div>
       </div>`;
     }).join('');
     this.listEl.scrollTop = this.listEl.scrollHeight;
+    this.listEl.querySelectorAll('.photo').forEach(el => this._showPhoto(el));
+  }
+
+  // Fills a shtoot's photo box. Each photo is fetched once per page (the session
+  // can't go in an <img src>) and kept as a blob URL.
+  async _showPhoto(el) {
+    const id = el.dataset.media;
+    let url = this._mediaUrls.get(id);
+    if (!url) {
+      url = fetch(`${MEDIA_URL}/media/${id}`, { headers: { Authorization: `Bearer ${this.jwt}` } })
+        .then(res => {
+          if (!res.ok) throw new Error(`photo ${res.status}`);
+          return res.arrayBuffer();
+        })
+        .then(buf => URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' })));
+      this._mediaUrls.set(id, url);
+    }
+    try {
+      const src = await url;
+      const img = document.createElement('img');
+      img.alt = 'Photo';
+      const atBottom = this.listEl.scrollHeight - this.listEl.scrollTop - this.listEl.clientHeight < 40;
+      img.onload = () => {
+        el.classList.add('loaded');
+        // The photo made the list taller: stay at the newest message.
+        if (atBottom) this.listEl.scrollTop = this.listEl.scrollHeight;
+      };
+      img.src = src;
+      el.replaceChildren(img);
+    } catch (_) {
+      el.classList.add('failed');
+      el.textContent = 'Photo unavailable';
+    }
+  }
+
+  // Shrinks the photo on the device as soon as it is picked: at most 1600 px on its
+  // longer side, re-encoded as JPEG. That keeps uploads small and drops EXIF (GPS).
+  async _attach(file) {
+    this.errorEl.textContent = '';
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      const ctx = canvas.getContext('2d');
+      // JPEG has no transparency: transparent parts become white, not black.
+      ctx.fillStyle = 'white';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      bitmap.close();
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+      if (!blob) throw new Error();
+      this._clearAttachment();
+      this.attachment = { blob, url: URL.createObjectURL(blob) };
+      this.previewEl.querySelector('img').src = this.attachment.url;
+      this.previewEl.hidden = false;
+    } catch (_) {
+      this.errorEl.textContent = "Couldn't read that photo.";
+    }
+  }
+
+  _clearAttachment(keepUrl = false) {
+    if (this.attachment && !keepUrl) URL.revokeObjectURL(this.attachment.url);
+    this.attachment = null;
+    this.previewEl.hidden = true;
+    this.previewEl.querySelector('img').removeAttribute('src');
+  }
+
+  // Uploads the photo to ayin and returns its id.
+  async _upload(blob) {
+    const res = await fetch(`${MEDIA_URL}/media`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.jwt}` },
+      body: blob,
+    });
+    if (!res.ok) throw new Error(res.status === 413 ? 'That photo is too large.' : "Couldn't upload the photo.");
+    return (await res.json()).id;
   }
 
   _escapeHtml(str) {
@@ -329,7 +487,7 @@ class ShtootPeh extends HTMLElement {
             id: '1',
             type: 'subscribe',
             payload: {
-              query: `subscription { shtootAdded { ID userID text timestamp space } }`
+              query: `subscription { shtootAdded { ID userID text timestamp space media { id } } }`
             }
           }));
           this.subscribed = true;
@@ -413,11 +571,18 @@ class ShtootPeh extends HTMLElement {
   }
 
   async _createShtoot() {
-    if (this.waitingForSpace) return;
+    if (this.waitingForSpace || this._sending) return;
     let text = this.textarea.value.trim();
     this.errorEl.textContent = '';
-    if (!text) return;
+    const attachment = this.attachment;
+    if (!text && !attachment) return;
+    this._sending = true;
     try {
+      // Uploaded only now, so a photo that was removed never left the device.
+      const mediaId = attachment ? await this._upload(attachment.blob) : null;
+      // Our own photo comes back with the shtoot (maybe before createShtoot returns):
+      // show it from here, no download.
+      if (mediaId) this._mediaUrls.set(mediaId, Promise.resolve(attachment.url));
       if (this._is1to1Space(this.space)) {
         const keys = this.cryptoKeys || await getStoredKeys(this.userID);
         if (keys) {
@@ -426,13 +591,16 @@ class ShtootPeh extends HTMLElement {
         }
       }
       await gql(this.apiUrl, this.jwt,
-        `mutation($userID: ID!, $text: String!, $space: String) {
-          createShtoot(userID: $userID, text: $text, space: $space) { ID userID text timestamp }
+        `mutation($userID: ID!, $text: String!, $space: String, $mediaId: ID) {
+          createShtoot(userID: $userID, text: $text, space: $space, mediaId: $mediaId) { ID }
         }`,
-        { userID: this.userID, text, space: this.space || '' });
+        { userID: this.userID, text, space: this.space || '', mediaId });
       this.textarea.value = '';
+      if (attachment && this.attachment === attachment) this._clearAttachment(true);
     } catch (err) {
       this.errorEl.textContent = err.message || String(err);
+    } finally {
+      this._sending = false;
     }
   }
 
