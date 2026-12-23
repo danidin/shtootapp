@@ -23,6 +23,8 @@ import net.shtoot.app.R;
 import net.shtoot.app.bridgeplugin.ShtootBridgePlugin;
 import net.shtoot.app.cryptoplugin.CryptoStore;
 
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -51,7 +53,7 @@ public class ShtootMessagingService extends FirebaseMessagingService {
         String payload = data.get("payload");
         String shtootId = data.get("shtootId");
 
-        String body = resolveBody(targetUser, payload);
+        String body = resolveBody(targetUser, payload, "1".equals(data.get("hasMedia")));
         int notificationId = notificationId(space);
 
         Intent intent = new Intent(this, MainActivity.class);
@@ -128,8 +130,10 @@ public class ShtootMessagingService extends FirebaseMessagingService {
         NotificationManagerCompat.from(ctx).cancel(notificationId(space));
     }
 
-    private String resolveBody(String targetUser, String payload) {
-        if (payload == null) return "New message";
+    private static final String PHOTO = "📷 Photo";
+
+    private String resolveBody(String targetUser, String payload, boolean hasMedia) {
+        if (payload == null || payload.isEmpty()) return hasMedia ? PHOTO : "New message";
         if (!payload.startsWith("{\"e2e\":1") && !payload.startsWith("{\"e2e\": 1")) {
             return payload;
         }
@@ -137,7 +141,10 @@ public class ShtootMessagingService extends FirebaseMessagingService {
         try {
             CryptoStore store = new CryptoStore(this);
             if (!store.hasKey(targetUser)) return "New encrypted message";
-            return store.decryptEnvelope(targetUser, payload);
+            String text = store.decryptEnvelope(targetUser, payload);
+            // With a photo the decrypted text is {t, mk, miv}: show t, never the photo's key.
+            if (hasMedia) text = new JSONObject(text).optString("t", "");
+            return text.isEmpty() && hasMedia ? PHOTO : text;
         } catch (Exception e) {
             Log.w(TAG, "FCM decrypt failed for " + targetUser, e);
             return "New encrypted message";

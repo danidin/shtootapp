@@ -40,6 +40,8 @@ interface Shtoot {
   userID: string;
   text: string;
   space?: string;
+  // A photo in ayin (see MEDIA.md). Only its id: meitar never sees the photo.
+  media?: { id: string };
 }
 
 // A space is a comma-separated list of member emails. Public shtoots (no space) aren't pushed.
@@ -56,6 +58,9 @@ const pushShtoot = async (shtoot: Shtoot) => {
       space: shtoot.space,
       targetUser: recipient,
       payload: shtoot.text,
+      // FCM data values are strings. Tells the app to say "📷 Photo", and that an
+      // encrypted payload decrypts to {t, mk, miv} rather than plain text.
+      hasMedia: shtoot.media ? '1' : '',
     });
     // Applied when the event comes back from Partzoof, like every other change.
     for (const t of result.invalidTokens) {
