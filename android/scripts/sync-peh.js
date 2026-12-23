@@ -63,6 +63,7 @@ const filesToTransform = [
   'gql.js',
   'config.js',
   'emoji.js',
+  'media-crypto.js',
 ];
 
 for (const file of filesToTransform) {

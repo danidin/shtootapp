@@ -2,6 +2,7 @@ import { initKeys, createNewKey, importKeyBundle, encryptForSpace, decryptMessag
 import { gql } from './gql.js';
 import { GRAPHQL_URL, GRAPHQL_WS_URL, MEDIA_URL } from './config.js';
 import { emojiFor, ready as emojiReady } from './emoji.js';
+import { encryptFile, decryptFile } from './media-crypto.js';
 
 class ShtootPeh extends HTMLElement {
   constructor() {
@@ -210,6 +211,8 @@ class ShtootPeh extends HTMLElement {
     this.shadowRoot.querySelector('.send').onclick = () => this._createShtoot();
     this.attachment = null;
     this._mediaUrls = new Map();
+    // Keys of encrypted photos, from their messages' decrypted text: media id -> {mk, miv}.
+    this._mediaKeys = new Map();
     this.previewEl = this.shadowRoot.querySelector('.preview');
     this.attachBtn = this.shadowRoot.querySelector('.attach');
     const fileInput = this.shadowRoot.querySelector('input[type=file]');
@@ -349,8 +352,6 @@ class ShtootPeh extends HTMLElement {
     if (this.waitingForSpace) return;
     const filtered = this.shtoots.filter(s => this._inSpace(s) && !s._pending && !s._deferred);
     const oneToOne = this._is1to1Space(this.space);
-    // Photos in 1:1 spaces must be encrypted, which comes next (MEDIA.md step 4).
-    this.attachBtn.hidden = oneToOne;
     this.listEl.innerHTML = filtered.map(s => {
       const mine = s.userID === this.userID;
       // The sender is only news in a group: in 1:1 it's whoever isn't you.
@@ -383,6 +384,11 @@ class ShtootPeh extends HTMLElement {
           if (!res.ok) throw new Error(`photo ${res.status}`);
           return res.arrayBuffer();
         })
+        .then(buf => {
+          // Encrypted photos (1:1 spaces) come with their key in the message.
+          const key = this._mediaKeys.get(id);
+          return key ? decryptFile(buf, key.mk, key.miv) : buf;
+        })
         .then(buf => URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' })));
       this._mediaUrls.set(id, url);
     }
@@ -395,6 +401,11 @@ class ShtootPeh extends HTMLElement {
         el.classList.add('loaded');
         // The photo made the list taller: stay at the newest message.
         if (atBottom) this.listEl.scrollTop = this.listEl.scrollHeight;
+      };
+      // Not an image: an encrypted photo whose key we don't have.
+      img.onerror = () => {
+        el.classList.add('failed');
+        el.textContent = 'Photo unavailable';
       };
       img.src = src;
       el.replaceChildren(img);
@@ -557,7 +568,17 @@ class ShtootPeh extends HTMLElement {
     try {
       shtoot.text = await decryptMessage(shtoot.text, keys.privateKey);
       shtoot._encrypted = true;
-    } catch (_) {}
+    } catch (_) {
+      return;
+    }
+    // With a photo, the decrypted text is {t, mk, miv}: the text and the photo's key.
+    if (shtoot.media) {
+      try {
+        const { t, mk, miv } = JSON.parse(shtoot.text);
+        if (typeof mk === 'string' && typeof miv === 'string') this._mediaKeys.set(shtoot.media.id, { mk, miv });
+        shtoot.text = typeof t === 'string' ? t : '';
+      } catch (_) {}
+    }
   }
 
   _scheduleReconnect() {
@@ -578,18 +599,26 @@ class ShtootPeh extends HTMLElement {
     if (!text && !attachment) return;
     this._sending = true;
     try {
-      // Uploaded only now, so a photo that was removed never left the device.
-      const mediaId = attachment ? await this._upload(attachment.blob) : null;
-      // Our own photo comes back with the shtoot (maybe before createShtoot returns):
-      // show it from here, no download.
-      if (mediaId) this._mediaUrls.set(mediaId, Promise.resolve(attachment.url));
+      let upload = attachment?.blob;
       if (this._is1to1Space(this.space)) {
         const keys = this.cryptoKeys || await getStoredKeys(this.userID);
         if (keys) {
+          if (attachment) {
+            // The photo gets its own key, which goes inside the encrypted text (see MEDIA.md).
+            const file = await encryptFile(attachment.blob);
+            upload = new Blob([file.data]);
+            text = JSON.stringify({ t: text, mk: file.mk, miv: file.miv });
+          }
           const recipientEmail = this._getRecipientEmail(this.space) || this.userID;
+          // Before the upload: if the recipient has no key, nothing is uploaded.
           text = await encryptForSpace(text, this.userID, recipientEmail, keys, this.apiUrl);
         }
       }
+      // Uploaded only now, so a photo that was removed never left the device.
+      const mediaId = upload ? await this._upload(upload) : null;
+      // Our own photo comes back with the shtoot (maybe before createShtoot returns):
+      // show it from here, no download or decryption.
+      if (mediaId) this._mediaUrls.set(mediaId, Promise.resolve(attachment.url));
       await gql(this.apiUrl, this.jwt,
         `mutation($userID: ID!, $text: String!, $space: String, $mediaId: ID) {
           createShtoot(userID: $userID, text: $text, space: $space, mediaId: $mediaId) { ID }
