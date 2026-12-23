@@ -121,4 +121,4 @@ show ─► GET ayin.shtoot.net/media/:id (boris session) ─► [decrypt] ─�
 3. Client: compose box, shrinking, upload, showing photos, unencrypted spaces. Done (not pushed: needs ozen and ayin deployed first).
 4. Encrypted 1:1 photos. Done (not pushed).
 5. meitar and Android notifications; Android build. Done (not deployed; Android v26 built).
-6. Deploy (DNS, Caddy, volume).
+6. Deploy (DNS, Caddy, volume). Prepared: ayin is in michaelserv's compose, Caddyfile and deploy.sh.

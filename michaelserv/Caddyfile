@@ -23,3 +23,12 @@
 	}
 	reverse_proxy boris:4100
 }
+
+{$AYIN_HOST} {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	reverse_proxy ayin:4200
+}

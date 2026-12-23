@@ -141,7 +141,8 @@ Neither changes any service, and step 1 doesn't block either.
 ## Open questions
 
 - **Backups:** nothing backs up the Kafka volume today, and after the move it lives on one home disk. A nightly tar
-  copied off-box (e.g. to the OCI partzoof VM) would cover it until the cluster above exists.
+  copied off-box (e.g. to the OCI partzoof VM) would cover it until the cluster above exists. The same goes for ayin's
+  `ayin-media` volume (the photos): Partzoof only records that a photo exists, so losing the volume loses the photos.
 - **Shared box?** Is michaelserv7 shared with other services? That decides pre-check 3.
 
 ## meitar on OCI (not deployed yet)
