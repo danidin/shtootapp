@@ -230,9 +230,11 @@ class ShtootPeh extends HTMLElement {
         if (file) this._attach(file);
       };
     }
-    // The Android app's picker offers the gallery only, so it gets its own camera
-    // button (capture opens the camera app). Mobile browsers offer both already.
-    this.shadowRoot.querySelector('button.camera').hidden = !window.Capacitor?.isNativePlatform?.();
+    // Pickers on phones often offer the gallery only (the Android app's always does),
+    // so phones get a camera button: capture opens the camera. Desktop browsers
+    // ignore capture, so they don't.
+    this.shadowRoot.querySelector('button.camera').hidden =
+      !(window.Capacitor?.isNativePlatform?.() || matchMedia('(pointer: coarse)').matches);
     this.shadowRoot.querySelector('.remove').onclick = () => this._clearAttachment();
     const viewer = this.shadowRoot.querySelector('.viewer');
     viewer.onclick = () => { viewer.hidden = true; };
