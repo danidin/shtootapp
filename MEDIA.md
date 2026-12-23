@@ -117,7 +117,7 @@ show ─► GET ayin.shtoot.net/media/:id (boris session) ─► [decrypt] ─�
 ## Order
 
 1. ayin, with tests against a local Kafka. Done (not deployed).
-2. ozen: `media` on shtoots.
+2. ozen: `media` on shtoots. Done (not deployed).
 3. Client: compose box, shrinking, upload, showing photos, unencrypted spaces.
 4. Encrypted 1:1 photos.
 5. meitar and Android notifications; Android build.

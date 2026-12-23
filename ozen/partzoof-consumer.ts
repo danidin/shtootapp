@@ -39,7 +39,9 @@ const applyEvent = (key: string | undefined, valueStr: string | undefined, ts: n
   if (key === 'shtoot-said') {
     if (!value?.ID || shtootIDs.has(value.ID)) return;
     shtootIDs.add(value.ID);
-    const shtoot: Shtoot = { ...value, space: normalizeSpace(value.space), timestamp: ts };
+    const { media, ...rest } = value;
+    const shtoot: Shtoot = { ...rest, space: normalizeSpace(value.space), timestamp: ts };
+    if (typeof media?.id === 'string' && /^[0-9a-f]{64}$/.test(media.id)) shtoot.media = { id: media.id };
     shtoots.push(shtoot);
     eventBus.emit(SHTOOT_ADDED, shtoot);
     return;

@@ -45,7 +45,7 @@ export const resolvers = {
       return user;
     },
     // The `userID` argument is ignored: the sender is the signed-in user.
-    createShtoot: async (_: any, { text, space: rawSpace }: { text: string, space?: string }, context: { user?: { email: string } }) => {
+    createShtoot: async (_: any, { text, space: rawSpace, mediaId }: { text: string, space?: string, mediaId?: string }, context: { user?: { email: string } }) => {
       if (!context.user) throw new GraphQLError('Authentication required', { extensions: { code: 'UNAUTHENTICATED' } });
       const space = normalizeSpace(rawSpace);
       if (!canSee(space, context.user.email)) {
@@ -53,7 +53,12 @@ export const resolvers = {
           extensions: { code: 'FORBIDDEN', http: { status: 403 } }
         });
       }
+      if (mediaId != null && !/^[0-9a-f]{64}$/.test(mediaId)) {
+        throw new GraphQLError('Not a media id', { extensions: { code: 'BAD_USER_INPUT' } });
+      }
       const shtoot: Shtoot = { ID: generateID(), userID: context.user.email, text, timestamp: 0, space: space || '' };
+      // Passed through unchecked: ayin grants the space access only if the sender stored the file.
+      if (mediaId) shtoot.media = { id: mediaId };
       // meitar sends the push notifications when it consumes this event.
       await sendShtootSaidEvent(shtoot);
       return shtoot;
