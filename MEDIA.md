@@ -19,12 +19,12 @@ stored which file, and which shtoot it belongs to. Images only to start.
 ```
 pick photo ─► shrink + re-encode on the device (preview in the compose box)
    │
- Send ─► [1:1 space: encrypt the file with a new AES key]
+   ├─► [1:1 space: encrypt the file with a new AES key]
    │
    ├─► POST ayin.shtoot.net/media (boris session) ─► stores bytes as <sha256>
    │                                               └─► media-stored {id, owner, size}
    │
-   └─► createShtoot(text, space, mediaId) ─► shtoot-said {..., media: {id}}
+ Send ─► createShtoot(text, space, mediaId) ─► shtoot-said {..., media: {id}}
                                               (ayin grants the space only if
                                                the sender stored the file)
 
@@ -49,9 +49,9 @@ show ─► GET ayin.shtoot.net/media/:id (boris session) ─► [decrypt] ─�
   partition: event types are the message keys, so with more partitions the two
   events could be read in either order.) Files are immutable, so responses are
   `Cache-Control: private, max-age=31536000, immutable`.
-- **Never attached**: files are uploaded only on Send, so one is left over only if
-  `createShtoot` fails after the upload. ayin deletes files that no shtoot has
-  used a day after they were stored.
+- **Never attached**: files are uploaded as soon as they are picked, so one is left
+  over when the photo is removed or never sent, or `createShtoot` fails. ayin
+  deletes files that no shtoot has used a day after they were stored.
 - Like boris, ayin never calls another service. It reads Partzoof and serves
   only after it has caught up.
 
@@ -86,12 +86,14 @@ show ─► GET ayin.shtoot.net/media/:id (boris session) ─► [decrypt] ─�
   thumbnail with ✕ to remove it; picking another photo replaces it.
 - **Picking**: `<input type="file" accept="image/*">`. On Android this offers the
   gallery or the camera.
-- **Shrinking**: as soon as a photo is picked, it is drawn to a canvas at most
-  1600 px on its longer side and re-encoded as JPEG (quality 0.85). This keeps
-  files small and drops EXIF, including GPS location. Nothing leaves the device
-  until Send.
-- **Send**: upload, then `createShtoot`, then clear the box. A photo without text
-  is allowed.
+- **Shrinking**: a picked photo shows in the box at once. Behind it, it is drawn
+  to a canvas at most 1600 px on its longer side and re-encoded as JPEG (quality
+  0.85). This keeps
+  files small and drops EXIF, including GPS location. The upload starts right
+  after (encrypted in 1:1 spaces), so Send rarely waits for it.
+- **Send**: wait for the upload if it's still going (the button shows
+  "Sending…"), then `createShtoot`, then clear the box. A photo without text is
+  allowed.
 - **Messages**: the photo shows in the bubble (fits the width, at most about
   300 px tall) with a placeholder while it loads. Tapping it opens it full size.
   Fetched photos are kept as blob URLs for the page's lifetime.

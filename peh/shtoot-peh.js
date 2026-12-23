@@ -42,6 +42,7 @@ class ShtootPeh extends HTMLElement {
         }
         button:hover { background: #0052a3; }
         button:active { background: #004080; }
+        button:disabled { opacity: 0.6; cursor: default; }
         @media (max-width: 768px) {
           textarea { font-size: 16px; }
         }
@@ -208,7 +209,8 @@ class ShtootPeh extends HTMLElement {
     this.listEl = this.shadowRoot.querySelector('.shtoots');
     this.loadingEl = this.shadowRoot.querySelector('.loading');
     this.errorEl = this.shadowRoot.querySelector('.error');
-    this.shadowRoot.querySelector('.send').onclick = () => this._createShtoot();
+    this.sendBtn = this.shadowRoot.querySelector('.send');
+    this.sendBtn.onclick = () => this._createShtoot();
     this.attachment = null;
     this._mediaUrls = new Map();
     // Keys of encrypted photos, from their messages' decrypted text: media id -> {mk, miv}.
@@ -417,39 +419,65 @@ class ShtootPeh extends HTMLElement {
 
   // Shrinks the photo on the device as soon as it is picked: at most 1600 px on its
   // longer side, re-encoded as JPEG. That keeps uploads small and drops EXIF (GPS).
-  async _attach(file) {
+  _attach(file) {
     this.errorEl.textContent = '';
-    try {
-      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-      const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.round(bitmap.width * scale);
-      canvas.height = Math.round(bitmap.height * scale);
-      const ctx = canvas.getContext('2d');
-      // JPEG has no transparency: transparent parts become white, not black.
-      ctx.fillStyle = 'white';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      bitmap.close();
-      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
-      if (!blob) throw new Error();
+    this._clearAttachment();
+    // The picked file is shown at once; shrinking and uploading go on behind it.
+    const attachment = { url: URL.createObjectURL(file) };
+    this.attachment = attachment;
+    this.previewEl.querySelector('img').src = attachment.url;
+    this.previewEl.hidden = false;
+    attachment.blob = this._shrink(file);
+    attachment.blob.catch(() => {
+      if (this.attachment !== attachment) return;
       this._clearAttachment();
-      this.attachment = { blob, url: URL.createObjectURL(blob) };
-      this.previewEl.querySelector('img').src = this.attachment.url;
-      this.previewEl.hidden = false;
-    } catch (_) {
       this.errorEl.textContent = "Couldn't read that photo.";
-    }
+    });
+    // Uploaded now rather than on Send, so Send rarely waits for it. A photo that
+    // is removed instead is deleted by ayin a day later (see MEDIA.md).
+    this._startUpload(attachment, this._is1to1Space(this.space) && !!this.cryptoKeys);
   }
 
-  _clearAttachment(keepUrl = false) {
-    if (this.attachment && !keepUrl) URL.revokeObjectURL(this.attachment.url);
+  // At most 1600 px on the longer side, re-encoded as JPEG: small, and without EXIF
+  // (GPS location included).
+  async _shrink(file) {
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext('2d');
+    // JPEG has no transparency: transparent parts become white, not black.
+    ctx.fillStyle = 'white';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    if (!blob) throw new Error("Couldn't read that photo.");
+    return blob;
+  }
+
+  _clearAttachment() {
+    if (this.attachment) URL.revokeObjectURL(this.attachment.url);
     this.attachment = null;
     this.previewEl.hidden = true;
     this.previewEl.querySelector('img').removeAttribute('src');
   }
 
   // Uploads the photo to ayin and returns its id.
+  // The shrunk photo, encrypted (1:1 spaces) with its own key, which goes in the
+  // message's encrypted text on Send. Errors are shown on Send, which uploads again.
+  _startUpload(attachment, encrypted) {
+    attachment.encrypted = encrypted;
+    attachment.upload = (async () => {
+      const blob = await attachment.blob;
+      if (!encrypted) return { id: await this._upload(blob) };
+      const file = await encryptFile(blob);
+      return { id: await this._upload(new Blob([file.data])), mk: file.mk, miv: file.miv };
+    })();
+    attachment.upload.catch(() => {});
+  }
+
   async _upload(blob) {
     const res = await fetch(`${MEDIA_URL}/media`, {
       method: 'POST',
@@ -598,38 +626,48 @@ class ShtootPeh extends HTMLElement {
     const attachment = this.attachment;
     if (!text && !attachment) return;
     this._sending = true;
+    this.sendBtn.disabled = true;
+    this.sendBtn.textContent = 'Sending…';
     try {
-      let upload = attachment?.blob;
-      if (this._is1to1Space(this.space)) {
-        const keys = this.cryptoKeys || await getStoredKeys(this.userID);
-        if (keys) {
-          if (attachment) {
-            // The photo gets its own key, which goes inside the encrypted text (see MEDIA.md).
-            const file = await encryptFile(attachment.blob);
-            upload = new Blob([file.data]);
-            text = JSON.stringify({ t: text, mk: file.mk, miv: file.miv });
-          }
-          const recipientEmail = this._getRecipientEmail(this.space) || this.userID;
-          // Before the upload: if the recipient has no key, nothing is uploaded.
-          text = await encryptForSpace(text, this.userID, recipientEmail, keys, this.apiUrl);
+      const keys = this._is1to1Space(this.space)
+        ? this.cryptoKeys || await getStoredKeys(this.userID)
+        : null;
+      let mediaId = null;
+      if (attachment) {
+        // Normally already uploaded since it was picked. Again if that failed, or if
+        // the space changed between encrypted and not since then.
+        if (!attachment.upload || attachment.encrypted !== !!keys) this._startUpload(attachment, !!keys);
+        let uploaded;
+        try {
+          uploaded = await attachment.upload;
+        } catch (err) {
+          attachment.upload = null;
+          throw err;
         }
+        mediaId = uploaded.id;
+        // The photo's key goes inside the encrypted text (see MEDIA.md).
+        if (keys) text = JSON.stringify({ t: text, mk: uploaded.mk, miv: uploaded.miv });
+        // Our own photo comes back with the shtoot (maybe before createShtoot returns):
+        // show the shrunk copy, as sent, from here: no download or decryption.
+        this._mediaUrls.set(mediaId, attachment.blob.then(blob => URL.createObjectURL(blob)));
       }
-      // Uploaded only now, so a photo that was removed never left the device.
-      const mediaId = upload ? await this._upload(upload) : null;
-      // Our own photo comes back with the shtoot (maybe before createShtoot returns):
-      // show it from here, no download or decryption.
-      if (mediaId) this._mediaUrls.set(mediaId, Promise.resolve(attachment.url));
+      if (keys) {
+        const recipientEmail = this._getRecipientEmail(this.space) || this.userID;
+        text = await encryptForSpace(text, this.userID, recipientEmail, keys, this.apiUrl);
+      }
       await gql(this.apiUrl, this.jwt,
         `mutation($userID: ID!, $text: String!, $space: String, $mediaId: ID) {
           createShtoot(userID: $userID, text: $text, space: $space, mediaId: $mediaId) { ID }
         }`,
         { userID: this.userID, text, space: this.space || '', mediaId });
       this.textarea.value = '';
-      if (attachment && this.attachment === attachment) this._clearAttachment(true);
+      if (attachment && this.attachment === attachment) this._clearAttachment();
     } catch (err) {
       this.errorEl.textContent = err.message || String(err);
     } finally {
       this._sending = false;
+      this.sendBtn.disabled = false;
+      this.sendBtn.textContent = 'Send';
     }
   }
 
