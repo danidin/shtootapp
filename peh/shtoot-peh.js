@@ -73,6 +73,7 @@ class ShtootPeh extends HTMLElement {
         .composer button { padding: 4px; background: none; border-radius: 50%; }
         .composer button:hover, .composer button:active { background: light-dark(#f0f0f0, #2a2a2a); }
         .composer .attach { flex: none; display: flex; color: light-dark(#0066cc, #6ab0ff); }
+        .composer .attach[hidden] { display: none; }
         .preview { position: relative; align-self: flex-start; }
         .preview[hidden] { display: none; }
         .preview img { display: block; max-height: 80px; max-width: 120px; border-radius: 4px; }
@@ -160,11 +161,15 @@ class ShtootPeh extends HTMLElement {
         </div>
         <div class="compose-row">
           <textarea dir="auto" placeholder="Say a Shtoot..."></textarea>
-          <button class="attach" aria-label="Add photo" title="Add photo">
+          <button class="attach camera" aria-label="Take photo" title="Take photo" hidden>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          </button>
+          <button class="attach gallery" aria-label="Add photo" title="Add photo">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
           </button>
         </div>
-        <input type="file" accept="image/*" hidden>
+        <input type="file" class="gallery" accept="image/*" hidden>
+        <input type="file" class="camera" accept="image/*" capture="environment" hidden>
       </div>
       <button class="send">Send</button>
       <div class="error"></div>
@@ -216,14 +221,18 @@ class ShtootPeh extends HTMLElement {
     // Keys of encrypted photos, from their messages' decrypted text: media id -> {mk, miv}.
     this._mediaKeys = new Map();
     this.previewEl = this.shadowRoot.querySelector('.preview');
-    this.attachBtn = this.shadowRoot.querySelector('.attach');
-    const fileInput = this.shadowRoot.querySelector('input[type=file]');
-    this.attachBtn.onclick = () => fileInput.click();
-    fileInput.onchange = () => {
-      const file = fileInput.files[0];
-      fileInput.value = '';
-      if (file) this._attach(file);
-    };
+    for (const kind of ['gallery', 'camera']) {
+      const input = this.shadowRoot.querySelector(`input.${kind}`);
+      this.shadowRoot.querySelector(`button.${kind}`).onclick = () => input.click();
+      input.onchange = () => {
+        const file = input.files[0];
+        input.value = '';
+        if (file) this._attach(file);
+      };
+    }
+    // The Android app's picker offers the gallery only, so it gets its own camera
+    // button (capture opens the camera app). Mobile browsers offer both already.
+    this.shadowRoot.querySelector('button.camera').hidden = !window.Capacitor?.isNativePlatform?.();
     this.shadowRoot.querySelector('.remove').onclick = () => this._clearAttachment();
     const viewer = this.shadowRoot.querySelector('.viewer');
     viewer.onclick = () => { viewer.hidden = true; };
