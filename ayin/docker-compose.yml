@@ -1,0 +1,17 @@
+version: '3.8'
+services:
+  ayin:
+    build:
+      context: .
+    container_name: ayin
+    restart: unless-stopped
+    environment:
+      - KAFKA_BROKER=kafka:29092
+      - AYIN_PORT=4200
+      - AYIN_DATA_DIR=/data
+    volumes:
+      # The photos. They can't be rebuilt from Partzoof: back this volume up.
+      - ayin-media:/data
+
+volumes:
+  ayin-media:

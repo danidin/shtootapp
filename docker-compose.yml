@@ -66,6 +66,21 @@ services:
     depends_on:
       - kafka
 
+  # Photos (see MEDIA.md), kept in the ayin-media volume.
+  ayin:
+    build: ./ayin
+    container_name: ayin
+    environment:
+      - KAFKA_BROKER=kafka:9092
+      - AYIN_PORT=4200
+      - AYIN_DATA_DIR=/data
+    ports:
+      - "4200:4200"
+    volumes:
+      - ayin-media:/data
+    depends_on:
+      - kafka
+
   # Push stays disabled locally unless FIREBASE_SERVICE_ACCOUNT_PATH points at a mounted key.
   meitar:
     build: ./meitar
@@ -78,3 +93,4 @@ services:
 volumes:
   zookeeper-data:
   kafka-data:
+  ayin-media:
