@@ -572,12 +572,13 @@ class ShtootPeh extends HTMLElement {
         window.location = '/peh/login';
         return;
       }
-      // A connection that drops (the phone slept, the network changed) is just
-      // reconnected under "Loading messages…"; only failing to connect is an error.
-      if (!this.connected) this.errorEl.textContent = 'WebSocket closed: ' + (e.reason || e.code);
+      // A dropped connection is retried under "Loading messages…". Waking from sleep,
+      // the first tries fail until the network is back, so it's only an error once
+      // the retries reach their longest wait.
       this.connected = false;
       this._scheduleRender();
       this._scheduleReconnect();
+      if (this._reconnectDelay >= 10000) this.errorEl.textContent = 'WebSocket closed: ' + (e.reason || e.code);
     };
   }
 
