@@ -90,9 +90,6 @@ indexHtml = indexHtml.replace(
   '<script type="module" src="./shtoot-peh.js"></script>',
   '<script type="module" src="./native-bridge.js"></script>\n  <script type="module" src="./shtoot-peh.js"></script>',
 );
-// Light or dark, following the system. The colors are light-dark() pairs, which
-// stay light on the web, where no color-scheme is declared.
-indexHtml = indexHtml.replace('<head>', '<head>\n  <meta name="color-scheme" content="light dark">');
 fs.writeFileSync(path.join(OUT, 'index.html'), indexHtml);
 
 // Write the Android-specific login.html, native bridge, and crypto shim from
