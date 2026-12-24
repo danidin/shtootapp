@@ -17,6 +17,7 @@ class ShtootPeh extends HTMLElement {
     this.apiUrl = GRAPHQL_URL;
     this.wsUrl = GRAPHQL_WS_URL;
     this.ws = null;
+    this.connected = false;
     this.subscribed = false;
     this.notificationRequested = false;
     this.connectedAt = Date.now();
@@ -361,7 +362,7 @@ class ShtootPeh extends HTMLElement {
   }
 
   _renderShtoots() {
-    this.loadingEl.hidden = !(this.waitingForSpace || this.shtoots.some(s => s._pending));
+    this.loadingEl.hidden = this.connected && !this.waitingForSpace && !this.shtoots.some(s => s._pending);
     if (this.waitingForSpace) return;
     const filtered = this.shtoots.filter(s => this._inSpace(s) && !s._pending && !s._deferred);
     const oneToOne = this._is1to1Space(this.space);
@@ -515,15 +516,18 @@ class ShtootPeh extends HTMLElement {
       clearTimeout(this._reconnectTimer);
       this._reconnectTimer = null;
     }
+    this.connected = false;
     this.subscribed = false;
     // Subscription replays the full backlog on every (re)connect (see
     // ozen/resolvers.ts shtootAdded.subscribe), so clear and let it rebuild.
     this.shtoots = [];
     this._renderShtoots();
-    this.ws = new WebSocket(this.wsUrl, 'graphql-transport-ws');
+    const ws = this.ws = new WebSocket(this.wsUrl, 'graphql-transport-ws');
     this.ws.onopen = () => {
       this._reconnectDelay = 0;
+      this.connected = true;
       this.errorEl.textContent = '';
+      this._scheduleRender();
       this.ws.send(JSON.stringify({
         type: 'connection_init',
         payload: { Authorization: `Bearer ${this.jwt}` }
@@ -560,17 +564,19 @@ class ShtootPeh extends HTMLElement {
         this.errorEl.textContent = 'Bad WS message: ' + e;
       }
     };
-    this.ws.onerror = (e) => {
-      this.errorEl.textContent = 'WebSocket error';
-    };
     this.ws.onclose = (e) => {
+      if (ws !== this.ws) return; // an old socket, already replaced
       if (e.code === 4403) {
         // ozen rejected the session (expired or invalid): sign in again.
         localStorage.setItem('jwt', '');
         window.location = '/peh/login';
         return;
       }
-      this.errorEl.textContent = 'WebSocket closed: ' + (e.reason || e.code);
+      // A connection that drops (the phone slept, the network changed) is just
+      // reconnected under "Loading messages…"; only failing to connect is an error.
+      if (!this.connected) this.errorEl.textContent = 'WebSocket closed: ' + (e.reason || e.code);
+      this.connected = false;
+      this._scheduleRender();
       this._scheduleReconnect();
     };
   }
