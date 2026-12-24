@@ -4,6 +4,9 @@
     <meta name="color-scheme" content="light dark">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <style>
+      /* Google's button frame declares no color scheme, so in dark mode Chrome paints it an
+         opaque white backdrop. Matching its light scheme keeps the frame transparent. */
+      .g_id_signin iframe { color-scheme: light; }
       body { display: flex; flex-direction: column; align-items: center; margin-top: 30vh; }
     </style>
     <script>
