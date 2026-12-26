@@ -78,7 +78,7 @@ RSA-OAEP 2048-bit can only encrypt ~190 bytes directly. For messages of any leng
 | `/ozen/index.ts` | `/key/:email` GET and `/key` POST endpoints |
 | `/ozen/partzoof-producer.ts` | `sendKeyCreatedEvent()` |
 | `/ozen/partzoof-consumer.ts` | Handles `key-created` events, exports `publicKeys` Map |
-| `/peh/crypto.js` | Web Crypto helpers — `initKeys`, `createNewKey`, `exportKeyBundle`, `importKeyBundle`, `clearStoredKey`. Keys are scoped per user via `keyId(userID)` = `'keypair-' + userID` |
+| `/peh/crypto.js` | Web Crypto helpers — `initKeys`, `createNewKey`, `exportKeyBundle`, `importKeyBundle`. Keys are scoped per user via `keyId(userID)` = `'keypair-' + userID` |
 | `/peh/identity.js` | Signing shtoots with the same RSA key (RSA-PSS), checking signatures, the export code (see `IDENTITY.md`) |
 | `/peh/shtoot-peh.js` | Key setup overlay on first load, encrypt on send, decrypt on receive |
 | `/peh/shtoot-user.js` | Export key / Import key UI in profile sidebar |
@@ -117,7 +117,7 @@ Keys can be migrated from one device to another via an encrypted export blob + a
 
 The blob is the private key encrypted with AES-GCM using a key derived from the code via PBKDF2 (600k iterations). The private key never touches the server.
 
-> Note: keys generated before migration support was added are non-extractable. "Export key…" will offer to regenerate a new key pair — old encrypted messages become unreadable after regeneration.
+> "Generate new key…" in the profile sidebar replaces the key after a warning: older encrypted messages can't be read with the new key, contacts must accept the change (see `IDENTITY.md`), and other devices need the new key imported.
 
 ### Multi-user devices
 

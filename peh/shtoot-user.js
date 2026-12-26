@@ -1,4 +1,4 @@
-import { getStoredKeys, exportKeyBundle, importKeyBundle, clearStoredKey, initKeys } from './crypto.js';
+import { getStoredKeys, exportKeyBundle, importKeyBundle, createNewKey, initKeys } from './crypto.js';
 import { GRAPHQL_URL } from './config.js';
 import { fetchKey, knownKeys, normalizeSpace, rememberKey, verificationCode } from './identity.js';
 
@@ -130,6 +130,14 @@ class ShtootUser extends HTMLElement {
           border-color: #0066cc;
         }
         .btn-primary:hover { background: #0052a3; }
+        .btn-danger {
+          background: #e03131;
+          color: white;
+          border-color: #e03131;
+        }
+        .btn-danger:hover { background: #c92a2a; }
+        .modal-content ul { font-size: 13px; margin: 6px 0; padding-inline-start: 18px; }
+        .modal-content li { margin: 4px 0; }
         .error { color: red; font-size: 0.85em; margin-top: 6px; }
         /* Bottom right of the profile sidebar (.sidebar-right is its positioned box). */
         .app-version {
@@ -153,6 +161,7 @@ class ShtootUser extends HTMLElement {
       <button id="export-key">Export key…</button>
       <button id="import-key">Import key…</button>
       <button id="verify-key" hidden></button>
+      <button id="new-key">Generate new key…</button>
       <!-- Filled in by the Android build (android/scripts/sync-peh.js); empty on the web. -->
       <div class="app-version"></div>
 
@@ -167,6 +176,26 @@ class ShtootUser extends HTMLElement {
             <button class="btn-primary" id="copy-blob">Copy blob</button>
             <button id="copy-pin">Copy code</button>
             <button id="close-export">Close</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal" id="new-key-modal">
+        <div class="modal-content">
+          <h3>Generate a new key?</h3>
+          <p>Do this only if you think your key, or an export of it, got into the wrong hands.</p>
+          <ul>
+            <li>Encrypted messages from before can't be read with the new key.</li>
+            <li>Your contacts will see that your key changed, and have to accept the new one
+              before they can send you encrypted messages. Compare codes with them.</li>
+            <li>Your other devices keep the old key. Export the new key here and import it
+              on each of them.</li>
+          </ul>
+          <p>This can't be undone.</p>
+          <div id="new-key-error" class="error"></div>
+          <div class="btn-row">
+            <button class="btn-danger" id="do-new-key">Generate new key</button>
+            <button id="close-new-key">Cancel</button>
           </div>
         </div>
       </div>
@@ -229,6 +258,15 @@ class ShtootUser extends HTMLElement {
     };
     this.shadowRoot.getElementById('do-import').onclick = () => this._doImport();
 
+    this.shadowRoot.getElementById('new-key').onclick = () => {
+      this.shadowRoot.getElementById('new-key-modal').classList.add('open');
+    };
+    this.shadowRoot.getElementById('close-new-key').onclick = () => {
+      this.shadowRoot.getElementById('new-key-modal').classList.remove('open');
+      this.shadowRoot.getElementById('new-key-error').textContent = '';
+    };
+    this.shadowRoot.getElementById('do-new-key').onclick = () => this._doNewKey();
+
     this.shadowRoot.getElementById('verify-key').onclick = () => this._doVerify();
     this.shadowRoot.getElementById('close-verify').onclick = () => {
       this.shadowRoot.getElementById('verify-modal').classList.remove('open');
@@ -289,23 +327,28 @@ class ShtootUser extends HTMLElement {
       this.shadowRoot.getElementById('export-pin').textContent = pin;
       this.shadowRoot.getElementById('export-modal').classList.add('open');
     } catch (e) {
-      if (e.name === 'InvalidAccessError') {
-        const ok = confirm(
-          'Your key was created before migration was supported and cannot be exported.\n\n' +
-          'You can generate a new key to enable migration, but existing encrypted messages will no longer be readable.\n\n' +
-          'Generate a new key?'
-        );
-        if (ok) await this._regenerateKey();
-      } else {
-        alert('Export failed: ' + e.message);
-      }
+      alert('Export failed: ' + e.message);
     }
   }
 
-  async _regenerateKey() {
-    await clearStoredKey(this.userID);
-    await initKeys(this.userID, this.apiUrl);
-    alert('New key generated. You can now use "Export key" to migrate to another device.');
+  // Replaces this device's key with a new one, published to ozen, after the warning.
+  async _doNewKey() {
+    const btn = this.shadowRoot.getElementById('do-new-key');
+    const errEl = this.shadowRoot.getElementById('new-key-error');
+    btn.disabled = true;
+    btn.textContent = 'Generating…';
+    errEl.textContent = '';
+    try {
+      await createNewKey(this.userID, this.apiUrl);
+      window.location.reload();
+    } catch (e) {
+      // 'unauthorized': the key is stored, and is published after signing in again.
+      errEl.textContent = e.message === 'unauthorized'
+        ? 'New key made, but your session expired: sign in again to publish it.'
+        : 'Generating a key failed: ' + e.message;
+      btn.disabled = false;
+      btn.textContent = 'Generate new key';
+    }
   }
 
   async _doImport() {

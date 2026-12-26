@@ -161,15 +161,6 @@ export async function signShtoot(storedKeys, fields) {
     storedKeys.publicKeyB64);
 }
 
-export async function clearStoredKey(userID) {
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    const req = tx.objectStore(STORE_NAME).delete(keyId(userID));
-    req.onsuccess = () => resolve();
-    req.onerror = (e) => reject(e.target.error);
-  });
-}
 
 async function derivePinKey(pin, salt) {
   const keyMaterial = await crypto.subtle.importKey(

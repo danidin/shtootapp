@@ -121,12 +121,6 @@ export async function signShtoot(storedKeys, fields) {
     storedKeys.publicKeyB64);
 }
 
-export async function clearStoredKey(userID) {
-  if (!ShtootCrypto) return;
-  await ShtootCrypto.clearKey({ userID });
-  keyCache.delete(userID);
-  if (activeUserID === userID) activeUserID = null;
-}
 
 export async function exportKeyBundle(storedKeys) {
   const userID = storedKeys && storedKeys.userID;

@@ -23,7 +23,8 @@ device that has a key can sign at once.
 
 - Web: Web Crypto ties a key to one algorithm, so at load the stored private key is
   exported (`pkcs8`) and imported a second time as RSA-PSS for `sign`. Keys made
-  before export support are non-extractable and can't sign (see step 6).
+  before export support are non-extractable and can't sign; "Generate new key…"
+  replaces one (step 6).
 - Android: the `ShtootCrypto` plugin's `sign` method signs with the same stored key
   (`SHA256withRSA/PSS`, whose defaults, MGF1-SHA-256 and a 32-byte salt, match the
   web).
@@ -134,8 +135,11 @@ contact, which remembering keys alone can't catch.
    change. Code done 2026-12-26, not yet released.
 5. **Verification code** in the profile sidebar and the key-change box. Code done
    2026-12-26, not yet released.
-6. **Non-extractable keys**: if the stored key can't be exported, offer to make a
-   new key (the export flow already does this), since that user can't sign.
+6. **Generate new key…** in the profile sidebar, for everyone, after a warning box:
+   older encrypted messages can't be read with the new key, contacts must accept
+   it, other devices need it imported. It replaced the export flow's offer to
+   regenerate non-extractable keys, which no current key needs (and which deleted
+   the key without making a new one). Code done 2026-12-26, not yet released.
 7. Later: the FCM service verifies before notifying.
 
 Done with step 2: the export's 6-digit PIN became a 16-character code from

@@ -7,6 +7,9 @@ import { checkShtoot, fetchKey, knownKeys, rememberKey, verificationCode } from 
 
 // Shown at the end of a shtoot whose signature doesn't match the sender's key.
 const SIG_WARNING = "Couldn't verify who sent this";
+// Shown in place of an encrypted shtoot this device's key can't open: one sent to an
+// older key, or before this device had one.
+const UNREADABLE = "🔒 Can't be read with this device's key";
 
 class ShtootPeh extends HTMLElement {
   constructor() {
@@ -59,6 +62,7 @@ class ShtootPeh extends HTMLElement {
         .error { color: red; font-size: 0.9em; }
         .warn { color: red; font-size: 0.85em; margin-left: 4px; }
         .sigwarn { color: red; font-size: 0.85em; margin-inline-start: 6px; }
+        .unreadable { color: #888; font-style: italic; }
         .keychange .change {
           margin: 6px 0;
           padding: 8px 10px;
@@ -337,7 +341,7 @@ class ShtootPeh extends HTMLElement {
   _notify(shtoot) {
     if (shtoot._replay) return;
     if ('Notification' in window && Notification.permission === 'granted' && shtoot.userID !== this.userID && shtoot.timestamp > this.connectedAt) {
-      const body = shtoot.text || (shtoot.media ? '📷 Photo' : '');
+      const body = shtoot._unreadable ? UNREADABLE : shtoot.text || (shtoot.media ? '📷 Photo' : '');
       const options = {
         body: shtoot._sigBad ? `${body}\n⚠️ ${SIG_WARNING}` : body,
         tag: shtoot.ID
@@ -401,10 +405,12 @@ class ShtootPeh extends HTMLElement {
       const mine = s.userID === this.userID;
       // The sender is only news in a group: in 1:1 it's whoever isn't you.
       const sender = !mine && !oneToOne ? `${this._escapeHtml(s.userID)} @ ` : '';
-      if (s._emoji === undefined) s._emoji = emojiFor(s.text);
+      if (s._emoji === undefined) s._emoji = s._unreadable ? '' : emojiFor(s.text);
       const emoji = s._emoji;
-      let displayText = (emoji ? `${this._escapeHtml(emoji)} ` : '') + this._linkify(s.text);
-      if (!s._encrypted && oneToOne) {
+      let displayText = s._unreadable
+        ? `<span class="unreadable">${this._escapeHtml(UNREADABLE)}</span>`
+        : (emoji ? `${this._escapeHtml(emoji)} ` : '') + this._linkify(s.text);
+      if (!s._encrypted && !s._unreadable && oneToOne) {
         displayText += '<span class="warn">⚠️</span>';
       }
       if (s._sigBad) displayText += `<span class="sigwarn">${SIG_WARNING}</span>`;
@@ -733,12 +739,14 @@ class ShtootPeh extends HTMLElement {
       if (parsed && parsed.e2e === 1) isE2E = true;
     } catch (_) {}
     if (!isE2E) return;
+    shtoot._unreadable = true; // until it opens
     // One key lookup for the whole history, not one per message.
     const keys = this.cryptoKeys || await (this._storedKeys ??= getStoredKeys(this.userID));
     if (!keys) return;
     try {
       shtoot.text = await decryptMessage(shtoot.text, keys.privateKey);
       shtoot._encrypted = true;
+      shtoot._unreadable = false;
     } catch (_) {
       return;
     }
