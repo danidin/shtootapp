@@ -105,6 +105,70 @@ export async function makeSig(fields, sign, publicKeyB64) {
   }
 }
 
+// Device keys (see FORWARD.md): each device's own encryption key, signed by the
+// user's identity key, so clients can take it from kis without asking.
+
+const DAY = 24 * 60 * 60 * 1000;
+// A device re-signs its key with a new time once a week (and, later, replaces it),
+// and a device key older than 30 days is ignored: a device that hasn't been online
+// for a month drops out by itself.
+export const DEVICE_KEY_REFRESH = 7 * DAY;
+export const DEVICE_KEY_LIFETIME = 30 * DAY;
+
+export const deviceKeyStatement = ({ email, device, publicKey, at }) =>
+  JSON.stringify(['device-key/1', email, device, publicKey, at]);
+
+// Signs a device key's statement and checks the signature against the identity key.
+// Returns the signature, or null if it can't be made.
+export async function signDeviceKeyWith(fields, sign, identityKeyB64) {
+  const data = deviceKeyStatement(fields);
+  try {
+    const sig = await sign(data);
+    if (!await verifySignature(identityKeyB64, data, sig)) throw new Error('own signature does not verify');
+    return sig;
+  } catch (err) {
+    console.error('Device key not signed:', err);
+    return null;
+  }
+}
+
+// What kis lists for someone: [{ device, publicKey, at, sig }], unchecked.
+export const fetchDeviceKeys = (keysUrl, email) =>
+  fetch(`${keysUrl}/keys/${encodeURIComponent(email)}`)
+    .then(r => r.ok ? r.json() : {}).then(j => Array.isArray(j.devices) ? j.devices : []).catch(() => []);
+
+// The newest time seen for each of someone's devices, per signed-in user, so kis
+// can't bring back a key a device has since replaced.
+const deviceTimesKey = (me) => `device-key-times:${me}`;
+const readDeviceTimes = (me) => {
+  try { return JSON.parse(localStorage.getItem(deviceTimesKey(me))) || {}; } catch (_) { return {}; }
+};
+
+// The device keys that may be encrypted to: signed by identityKeyB64 (the latest
+// identity key this device accepted for email: device keys are for messages to
+// come, so a replaced identity key no longer vouches for any), at least as new as
+// any seen before for that device, and less than 30 days old.
+// Returns [{ device, publicKey, at }].
+export async function checkDeviceKeys(me, email, devices, identityKeyB64, now = Date.now()) {
+  if (!identityKeyB64) return [];
+  const all = readDeviceTimes(me);
+  const times = all[email] || {};
+  const valid = [];
+  for (const d of devices) {
+    if (!d || typeof d.device !== 'string' || typeof d.publicKey !== 'string' ||
+        typeof d.sig !== 'string' || typeof d.at !== 'number') continue;
+    if (d.at < (times[d.device] || 0) || d.at <= now - DEVICE_KEY_LIFETIME) continue;
+    let ok = false;
+    try { ok = await verifySignature(identityKeyB64, deviceKeyStatement({ email, ...d }), d.sig); } catch (_) {}
+    if (!ok) continue;
+    times[d.device] = d.at;
+    valid.push({ device: d.device, publicKey: d.publicKey, at: d.at });
+  }
+  all[email] = times;
+  localStorage.setItem(deviceTimesKey(me), JSON.stringify(all));
+  return valid;
+}
+
 // The secret that protects a key export: 16 characters from Crockford's base32 (no
 // I, L, O or U), 80 bits, shown in groups of four.
 const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';

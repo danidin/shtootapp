@@ -1,4 +1,4 @@
-import { PSS, makeSig, newExportCode, normalizeExportCode } from './identity.js';
+import { PSS, makeSig, signDeviceKeyWith, newExportCode, normalizeExportCode } from './identity.js';
 
 const DB_NAME = 'shtoot-crypto';
 const STORE_NAME = 'keys';
@@ -150,13 +150,51 @@ function signingKey(storedKeys) {
   return signingKeys.get(storedKeys);
 }
 
+// A function that signs text with the identity key, or null if this key can't sign.
+async function signer(storedKeys) {
+  const key = await signingKey(storedKeys);
+  return key && (async (data) =>
+    arrayBufferToBase64(await crypto.subtle.sign(PSS, key, new TextEncoder().encode(data))));
+}
+
 // Returns the shtoot's `sig` field (see identity.js), or null if this key can't sign.
 export async function signShtoot(storedKeys, fields) {
-  const key = await signingKey(storedKeys);
-  if (!key) return null;
-  return makeSig(fields, async (data) =>
-    arrayBufferToBase64(await crypto.subtle.sign(PSS, key, new TextEncoder().encode(data))),
-    storedKeys.publicKeyB64);
+  const sign = await signer(storedKeys);
+  return sign && makeSig(fields, sign, storedKeys.publicKeyB64);
+}
+
+// Returns the signature of a device key's statement (see identity.js), or null.
+export async function signDeviceKey(storedKeys, fields) {
+  const sign = await signer(storedKeys);
+  return sign && signDeviceKeyWith(fields, sign, storedKeys.publicKeyB64);
+}
+
+// This device's own encryption key (see FORWARD.md): made here and never exported,
+// unlike the identity key. Returns { device, publicKeyB64, at }: the key is made if
+// there's none, and given a new time if its time is older than maxAge ms. Tabs take
+// turns, so two tabs opened at once don't make two keys.
+const deviceKeyId = (userID) => 'device-' + userID;
+
+export async function ensureDeviceKey(userID, maxAge) {
+  const run = async () => {
+    const db = await openDb();
+    let rec = await dbGet(db, deviceKeyId(userID));
+    if (!rec) {
+      const keyPair = await crypto.subtle.generateKey(RSA_PARAMS, false, ['encrypt', 'decrypt']);
+      rec = {
+        device: arrayBufferToBase64(crypto.getRandomValues(new Uint8Array(16)).buffer),
+        privateKey: keyPair.privateKey,
+        publicKeyB64: arrayBufferToBase64(await crypto.subtle.exportKey('spki', keyPair.publicKey)),
+        at: Date.now(),
+      };
+      await dbPut(db, deviceKeyId(userID), rec);
+    } else if (Date.now() - rec.at > maxAge) {
+      rec = { ...rec, at: Date.now() };
+      await dbPut(db, deviceKeyId(userID), rec);
+    }
+    return { device: rec.device, publicKeyB64: rec.publicKeyB64, at: rec.at };
+  };
+  return navigator.locks ? navigator.locks.request(deviceKeyId(userID), run) : run();
 }
 
 

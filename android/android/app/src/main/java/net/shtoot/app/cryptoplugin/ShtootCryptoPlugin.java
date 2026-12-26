@@ -62,6 +62,27 @@ public class ShtootCryptoPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void ensureDeviceKey(PluginCall call) {
+        String userId = requireUserID(call);
+        if (userId == null) return;
+        Double maxAge = call.getDouble("maxAge");
+        if (maxAge == null) {
+            call.reject("maxAge required");
+            return;
+        }
+        try {
+            CryptoStore.DeviceKey key = store().ensureDeviceKey(userId, maxAge.longValue());
+            JSObject res = new JSObject();
+            res.put("device", key.device);
+            res.put("publicKeyB64", key.publicKeyB64);
+            res.put("at", key.at);
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("ensureDeviceKey failed: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
     public void clearKey(PluginCall call) {
         String userId = requireUserID(call);
         if (userId == null) return;

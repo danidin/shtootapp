@@ -88,6 +88,8 @@ key: device-key-published
 `GET /keys/:email` returns all of them. A client uses a device key only if:
 
 - the signature verifies against an identity key it has accepted for that email;
+- the signing identity key is the latest one accepted for that email (a replaced
+  identity key no longer vouches for devices: messages to come follow the new one);
 - its `at` is no older than one it has seen for that device (the client remembers
   the latest `at` per device, so an insider can't bring back a replaced key);
 - it is less than 30 days old: a device that hasn't come online in a month drops
@@ -186,6 +188,12 @@ No new buttons. Rotation is silent.
    signed statement, fetching and checking contacts' and its own device keys.
    Android: generate and store device keys in `CryptoStore`. No encryption change
    yet; test that forged, replayed and expired device keys are refused.
+   Built: `ensureDeviceKey` and `signDeviceKey` in `crypto.js` (and the Android
+   version), `checkDeviceKeys` in `identity.js`, `_publishDeviceKey` and
+   `_deviceKeys` in `shtoot-peh.js`. Until step 6 replaces keys, a device signs its
+   key again with a new time each week, so it doesn't drop out after 30 days. kis
+   forgets a user's device keys when their identity key changes; each device then
+   signs its key again with the new one.
 4. **Version 2 encryption.** Encrypt to all valid device keys, fall back to version
    1, decrypt by key ID on the web, in the WebView on Android and in the FCM
    service. Check the FCM size.

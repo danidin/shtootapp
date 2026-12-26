@@ -1,6 +1,6 @@
 // kis: the keys service. Serves each user's public identity key, which encrypts 1:1
-// shtoots to them and checks their signatures (see IDENTITY.md), and, next, their
-// devices' keys (see FORWARD.md). kis isn't trusted with any of it: clients check keys
+// shtoots to them and checks their signatures (see IDENTITY.md), and their devices'
+// keys (see FORWARD.md). kis isn't trusted with any of it: clients check keys
 // themselves. All state comes from Partzoof events, like every service's.
 import express from 'express';
 import confluentKafka from '@confluentinc/kafka-javascript';
@@ -21,6 +21,20 @@ const kafka = new Kafka({
 // Each user's latest identity key (base64 spki), by email.
 const identityKeys = new Map<string, string>();
 
+// Each user's device keys (see FORWARD.md), by email, then by device ID: the statement
+// as the device signed it. kis doesn't check signatures; clients do.
+interface DeviceKey {
+  device: string;
+  publicKey: string;
+  at: number;
+  sig: string;
+}
+const deviceKeys = new Map<string, Map<string, DeviceKey>>();
+
+const isText = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
+const isDeviceKey = (v: any): v is DeviceKey =>
+  isText(v?.device, 64) && isText(v?.publicKey, 1024) && isText(v?.sig, 1024) && Number.isSafeInteger(v?.at);
+
 const applyEvent = (key: string | undefined, valueStr: string | undefined) => {
   if (!key || !valueStr) return;
   let value: any;
@@ -35,8 +49,19 @@ const applyEvent = (key: string | undefined, valueStr: string | undefined) => {
   } else if (key === 'key-created') {
     const { email, publicKey } = value ?? {};
     if (typeof email === 'string' && typeof publicKey === 'string' && email && publicKey) {
+      // A new identity key no longer vouches for the old one's device keys: each
+      // device signs its key again with the new one.
+      if (identityKeys.has(email) && identityKeys.get(email) !== publicKey) deviceKeys.delete(email);
       identityKeys.set(email, publicKey);
     }
+  } else if (key === 'device-key-published') {
+    const { email, device, publicKey, at, sig } = value ?? {};
+    if (typeof email !== 'string' || !isDeviceKey({ device, publicKey, at, sig })) return;
+    const devices = deviceKeys.get(email) ?? new Map<string, DeviceKey>();
+    // The newest per device, whatever order they arrive in.
+    if ((devices.get(device)?.at ?? -Infinity) > at) return;
+    devices.set(device, { device, publicKey, at, sig });
+    deviceKeys.set(email, devices);
   }
 };
 
@@ -117,6 +142,29 @@ const start = async () => {
     await producer.send({
       topic,
       messages: [{ key: 'key-created', value: JSON.stringify({ email, publicKey }) }],
+    });
+    res.json({ ok: true });
+  });
+
+  app.get('/keys/:email', (req, res) => {
+    res.json({ devices: [...(deviceKeys.get(req.params.email)?.values() ?? [])] });
+  });
+
+  app.post('/keys', async (req, res) => {
+    const { email, device, publicKey, at, sig } = req.body ?? {};
+    if (typeof email !== 'string' || !email || !isDeviceKey({ device, publicKey, at, sig })) {
+      res.status(400).json({ error: 'email, device, publicKey, at and sig required' });
+      return;
+    }
+    const user = await verifySession(bearerToken(req.headers.authorization));
+    if (!user || user.email !== email) {
+      res.status(403).json({ error: 'forbidden' });
+      return;
+    }
+    // Applied when the event comes back from Partzoof, the source of truth.
+    await producer.send({
+      topic,
+      messages: [{ key: 'device-key-published', value: JSON.stringify({ email, device, publicKey, at, sig }) }],
     });
     res.json({ ok: true });
   });

@@ -1,9 +1,9 @@
-import { initKeys, createNewKey, importKeyBundle, encryptForSpace, decryptMessage, getStoredKeys, signShtoot } from './crypto.js';
+import { initKeys, createNewKey, importKeyBundle, encryptForSpace, decryptMessage, getStoredKeys, signShtoot, signDeviceKey, ensureDeviceKey } from './crypto.js';
 import { gql } from './gql.js';
 import { GRAPHQL_URL, GRAPHQL_WS_URL, MEDIA_URL, KEYS_URL } from './config.js';
 import { emojiFor, ready as emojiReady } from './emoji.js';
 import { encryptFile, decryptFile } from './media-crypto.js';
-import { checkShtoot, fetchKey, knownKeys, rememberKey, verificationCode } from './identity.js';
+import { checkShtoot, fetchKey, knownKeys, rememberKey, verificationCode, fetchDeviceKeys, checkDeviceKeys, DEVICE_KEY_REFRESH } from './identity.js';
 
 // Shown at the end of a shtoot whose signature doesn't match the sender's key.
 const SIG_WARNING = "Couldn't verify who sent this";
@@ -301,6 +301,7 @@ class ShtootPeh extends HTMLElement {
     initKeys(this.userID, KEYS_URL).then(keys => {
       if (keys) {
         this.cryptoKeys = keys;
+        this._publishDeviceKey();
       } else {
         this._showKeySetup();
       }
@@ -736,6 +737,39 @@ class ShtootPeh extends HTMLElement {
     return knownKeys(this.userID, email);
   }
 
+  // Publishes this device's encryption key to kis, signed by the identity key (see
+  // FORWARD.md), unless kis already lists it as it is now. Runs once the identity key
+  // is set up; a failure is tried again on the next load.
+  async _publishDeviceKey() {
+    const keys = this.cryptoKeys;
+    if (!keys) return;
+    try {
+      const mine = await ensureDeviceKey(this.userID, DEVICE_KEY_REFRESH);
+      const fields = { email: this.userID, device: mine.device, publicKey: mine.publicKeyB64, at: mine.at };
+      // Checked against the identity key in use now: after "Generate new key…" the
+      // same device key is signed again.
+      const listed = await checkDeviceKeys(this.userID, this.userID,
+        await fetchDeviceKeys(KEYS_URL, this.userID), keys.publicKeyB64);
+      if (listed.some(d => d.device === fields.device && d.publicKey === fields.publicKey && d.at === fields.at)) return;
+      const sig = await signDeviceKey(keys, fields);
+      if (!sig) return;
+      await fetch(`${KEYS_URL}/keys`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.jwt}` },
+        body: JSON.stringify({ ...fields, sig }),
+      });
+    } catch (err) {
+      console.error('Device key not published:', err);
+    }
+  }
+
+  // The device keys a message to email may be encrypted to: those kis lists that the
+  // latest identity key accepted for email signed (see checkDeviceKeys).
+  async _deviceKeys(email) {
+    const identity = (await this._acceptedKeys(email)).at(-1);
+    return checkDeviceKeys(this.userID, email, await fetchDeviceKeys(KEYS_URL, email), identity);
+  }
+
   _fetchKey(email) {
     return fetchKey(KEYS_URL, email);
   }
@@ -916,6 +950,7 @@ class ShtootPeh extends HTMLElement {
     btn.textContent = 'Creating…';
     try {
       this.cryptoKeys = await createNewKey(this.userID, KEYS_URL);
+      this._publishDeviceKey();
       this._hideKeySetup();
     } catch (e) {
       if (e.message === 'unauthorized') {
@@ -947,6 +982,7 @@ class ShtootPeh extends HTMLElement {
     try {
       await importKeyBundle(blob, pin, this.userID);
       this.cryptoKeys = await initKeys(this.userID, KEYS_URL);
+      this._publishDeviceKey();
       this._hideKeySetup();
     } catch (_) {
       errEl.textContent = 'Import failed — check your blob and code.';

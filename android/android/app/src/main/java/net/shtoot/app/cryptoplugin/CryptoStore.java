@@ -84,6 +84,56 @@ public class CryptoStore {
         return pubB64;
     }
 
+    private static String deviceId(String userId) { return "device-" + userId + "-id"; }
+    private static String devicePriv(String userId) { return "device-" + userId + "-priv"; }
+    private static String devicePub(String userId) { return "device-" + userId + "-pub"; }
+    private static String deviceAt(String userId) { return "device-" + userId + "-at"; }
+
+    /** This device's own encryption key (see FORWARD.md): its ID, public key and time. */
+    public static final class DeviceKey {
+        public final String device;
+        public final String publicKeyB64;
+        public final long at;
+        DeviceKey(String device, String publicKeyB64, long at) {
+            this.device = device;
+            this.publicKeyB64 = publicKeyB64;
+            this.at = at;
+        }
+    }
+
+    /**
+     * This device's own encryption key, made here and never exported, unlike the
+     * identity key. Made if there's none; given a new time if its time is older than
+     * maxAgeMs. Synchronized so two calls at once don't make two keys.
+     */
+    public synchronized DeviceKey ensureDeviceKey(String userId, long maxAgeMs) throws Exception {
+        long now = System.currentTimeMillis();
+        String device = prefs.getString(deviceId(userId), null);
+        String pub = prefs.getString(devicePub(userId), null);
+        if (device == null || pub == null || !prefs.contains(devicePriv(userId))) {
+            byte[] id = new byte[16];
+            new SecureRandom().nextBytes(id);
+            device = Base64.encodeToString(id, Base64.NO_WRAP);
+            KeyPairGenerator gen = KeyPairGenerator.getInstance("RSA");
+            gen.initialize(2048);
+            KeyPair pair = gen.generateKeyPair();
+            pub = Base64.encodeToString(pair.getPublic().getEncoded(), Base64.NO_WRAP);
+            prefs.edit()
+                    .putString(deviceId(userId), device)
+                    .putString(devicePriv(userId), Base64.encodeToString(pair.getPrivate().getEncoded(), Base64.NO_WRAP))
+                    .putString(devicePub(userId), pub)
+                    .putLong(deviceAt(userId), now)
+                    .commit();
+            return new DeviceKey(device, pub, now);
+        }
+        long at = prefs.getLong(deviceAt(userId), 0);
+        if (now - at > maxAgeMs) {
+            at = now;
+            prefs.edit().putLong(deviceAt(userId), at).commit();
+        }
+        return new DeviceKey(device, pub, at);
+    }
+
     public void clearKey(String userId) {
         prefs.edit().remove(privKey(userId)).remove(pubKey(userId)).apply();
     }

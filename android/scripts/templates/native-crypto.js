@@ -18,7 +18,7 @@
  *     fingerprinting / publishing.
  */
 
-import { makeSig, newExportCode, normalizeExportCode } from './identity.js';
+import { makeSig, signDeviceKeyWith, newExportCode, normalizeExportCode } from './identity.js';
 
 const Plugins = window.Capacitor && window.Capacitor.Plugins;
 const ShtootCrypto = Plugins && Plugins.ShtootCrypto;
@@ -109,10 +109,23 @@ export async function decryptMessage(encryptedJson, _privateKey) {
 
 // Returns the shtoot's `sig` field (see identity.js). Native code signs with the
 // stored key; identity.js checks the signature before it's sent.
+const signer = (storedKeys) => async (data) =>
+  (await ShtootCrypto.sign({ userID: storedKeys.userID, data })).signature;
+
 export async function signShtoot(storedKeys, fields) {
-  return makeSig(fields, async (data) =>
-    (await ShtootCrypto.sign({ userID: storedKeys.userID, data })).signature,
-    storedKeys.publicKeyB64);
+  return makeSig(fields, signer(storedKeys), storedKeys.publicKeyB64);
+}
+
+export async function signDeviceKey(storedKeys, fields) {
+  return signDeviceKeyWith(fields, signer(storedKeys), storedKeys.publicKeyB64);
+}
+
+// This device's own encryption key (see FORWARD.md), kept by CryptoStore beside the
+// identity key and never exported. Returns { device, publicKeyB64, at }: made if
+// there's none, given a new time if its time is older than maxAge ms.
+export async function ensureDeviceKey(userID, maxAge) {
+  const { device, publicKeyB64, at } = await ShtootCrypto.ensureDeviceKey({ userID, maxAge });
+  return { device, publicKeyB64, at };
 }
 
 
