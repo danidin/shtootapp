@@ -34,7 +34,7 @@ class ShtootPeh extends HTMLElement {
       <style>
         :host { display: flex; flex-direction: column; height: 100%; }
         .shtoots { flex: 1; overflow-y: auto; margin-bottom: 10px; padding: 6px; font-family: sans-serif; }
-        .shtoot { border: 1px solid light-dark(#eee, #333); padding: 4px 6px; border-radius: 4px; margin-bottom: 4px; background: light-dark(white, #1e1e1e); }
+        .shtoot { border: 1px solid light-dark(#eee, #333); padding: 4px 6px; border-radius: 4px; margin-bottom: 4px; background: light-dark(white, #1e1e1e); overflow-wrap: anywhere; }
         .shtoot.mine { background: light-dark(#e3f2fd, #1e3a5f); }
         .shtoot a { color: light-dark(#0066cc, #6ab0ff); text-decoration: none; }
         .shtoot a:hover { text-decoration: underline; }
@@ -94,12 +94,13 @@ class ShtootPeh extends HTMLElement {
           border-radius: 4px;
           padding: 4px;
           margin-bottom: 0.5em;
-          background: Field;
+          /* Not the system color Field, which Safari leaves white in dark mode. #3b3b3b is Chrome's dark Field. */
+          background: light-dark(white, #3b3b3b);
         }
         .composer:focus-within { outline: 2px solid light-dark(#0066cc, #6ab0ff); outline-offset: -1px; }
         .composer:has(textarea:dir(rtl)) { direction: rtl; }
         .compose-row { display: flex; align-items: flex-end; gap: 4px; }
-        .composer textarea { flex: 1; min-width: 0; border: none; outline: none; background: transparent; margin: 0; padding: 2px; }
+        .composer textarea { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: inherit; margin: 0; padding: 2px; }
         .composer button { padding: 4px; background: none; border-radius: 50%; }
         .composer button:hover, .composer button:active { background: light-dark(#f0f0f0, #2a2a2a); }
         .composer .attach { flex: none; display: flex; color: light-dark(#0066cc, #6ab0ff); }
