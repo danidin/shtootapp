@@ -32,3 +32,12 @@
 	}
 	reverse_proxy ayin:4200
 }
+
+{$KIS_HOST} {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	reverse_proxy kis:4300
+}

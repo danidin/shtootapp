@@ -1,4 +1,4 @@
-# Single-box deployment: partzoof + ozen + meitar + boris + ayin + Caddy on michaelserv7.
+# Single-box deployment: partzoof + ozen + meitar + boris + ayin + kis + Caddy on michaelserv7.
 # Reuses the OCI compose files; the *.override.yml files adapt them to one host.
 include:
   - path:
@@ -10,10 +10,11 @@ include:
   - path:
       - ../meitar/docker-compose.yml
       - ./meitar.override.yml
-  # boris and ayin run only here, so their own compose files already fit this box.
+  # boris, ayin and kis run only here, so their own compose files already fit this box.
   - path: ../boris/docker-compose.yml
   # ayin's photos live in its ayin-media volume, which can't be rebuilt from Partzoof (see MEDIA.md).
   - path: ../ayin/docker-compose.yml
+  - path: ../kis/docker-compose.yml
 
 services:
   caddy:
@@ -27,6 +28,7 @@ services:
       - "OZEN_HOST=${OZEN_HOST:?OZEN_HOST missing, set it in michaelserv/.env}"
       - "BORIS_HOST=${BORIS_HOST:?BORIS_HOST missing, set it in michaelserv/.env}"
       - "AYIN_HOST=${AYIN_HOST:?AYIN_HOST missing, set it in michaelserv/.env}"
+      - "KIS_HOST=${KIS_HOST:?KIS_HOST missing, set it in michaelserv/.env}"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

@@ -1,6 +1,6 @@
 import { initKeys, createNewKey, importKeyBundle, encryptForSpace, decryptMessage, getStoredKeys, signShtoot } from './crypto.js';
 import { gql } from './gql.js';
-import { GRAPHQL_URL, GRAPHQL_WS_URL, MEDIA_URL } from './config.js';
+import { GRAPHQL_URL, GRAPHQL_WS_URL, MEDIA_URL, KEYS_URL } from './config.js';
 import { emojiFor, ready as emojiReady } from './emoji.js';
 import { encryptFile, decryptFile } from './media-crypto.js';
 import { checkShtoot, fetchKey, knownKeys, rememberKey, verificationCode } from './identity.js';
@@ -298,7 +298,7 @@ class ShtootPeh extends HTMLElement {
       }
     };
     document.addEventListener('visibilitychange', this._visibilityHandler);
-    initKeys(this.userID, this.apiUrl).then(keys => {
+    initKeys(this.userID, KEYS_URL).then(keys => {
       if (keys) {
         this.cryptoKeys = keys;
       } else {
@@ -721,7 +721,7 @@ class ShtootPeh extends HTMLElement {
   }
 
   // The keys a sender's signatures are checked against: those this device has
-  // accepted for them. The first time, that's the key ozen has for them now; for
+  // accepted for them. The first time, that's the key kis has for them now; for
   // ourselves, our own key.
   async _acceptedKeys(email) {
     if (email === this.userID) {
@@ -737,7 +737,7 @@ class ShtootPeh extends HTMLElement {
   }
 
   _fetchKey(email) {
-    return fetchKey(this.apiUrl, email);
+    return fetchKey(KEYS_URL, email);
   }
 
   // Whether ozen's key for someone isn't the latest this device accepted. Someone seen
@@ -915,7 +915,7 @@ class ShtootPeh extends HTMLElement {
     btn.disabled = true;
     btn.textContent = 'Creating…';
     try {
-      this.cryptoKeys = await createNewKey(this.userID, this.apiUrl);
+      this.cryptoKeys = await createNewKey(this.userID, KEYS_URL);
       this._hideKeySetup();
     } catch (e) {
       if (e.message === 'unauthorized') {
@@ -946,7 +946,7 @@ class ShtootPeh extends HTMLElement {
 
     try {
       await importKeyBundle(blob, pin, this.userID);
-      this.cryptoKeys = await initKeys(this.userID, this.apiUrl);
+      this.cryptoKeys = await initKeys(this.userID, KEYS_URL);
       this._hideKeySetup();
     } catch (_) {
       errEl.textContent = 'Import failed — check your blob and code.';

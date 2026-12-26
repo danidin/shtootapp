@@ -1,5 +1,5 @@
 import { getStoredKeys, exportKeyBundle, importKeyBundle, createNewKey, initKeys } from './crypto.js';
-import { GRAPHQL_URL } from './config.js';
+import { KEYS_URL } from './config.js';
 import { fetchKey, knownKeys, normalizeSpace, rememberKey, verificationCode } from './identity.js';
 
 class ShtootUser extends HTMLElement {
@@ -11,7 +11,6 @@ class ShtootUser extends HTMLElement {
     this.userID = payload.email;
     this.name = payload.name || this.userID;
     this.picture = payload.picture;
-    this.apiUrl = GRAPHQL_URL;
     this.shadowRoot.innerHTML = `
       <style>
         :host { display: block; }
@@ -290,14 +289,14 @@ class ShtootUser extends HTMLElement {
   }
 
   // The code for our key and the one this device accepted for the contact (see
-  // IDENTITY.md). With none accepted yet, the key ozen has is accepted, as on first
+  // IDENTITY.md). With none accepted yet, the key kis has is accepted, as on first
   // sight anywhere else.
   async _doVerify() {
     const contact = this._contact();
     if (!contact) return;
     const mine = await getStoredKeys(this.userID);
     if (!knownKeys(this.userID, contact).length) {
-      const key = await fetchKey(this.apiUrl, contact);
+      const key = await fetchKey(KEYS_URL, contact);
       if (key) rememberKey(this.userID, contact, key);
     }
     const theirs = knownKeys(this.userID, contact).at(-1);
@@ -339,7 +338,7 @@ class ShtootUser extends HTMLElement {
     btn.textContent = 'Generating…';
     errEl.textContent = '';
     try {
-      await createNewKey(this.userID, this.apiUrl);
+      await createNewKey(this.userID, KEYS_URL);
       window.location.reload();
     } catch (e) {
       // 'unauthorized': the key is stored, and is published after signing in again.
@@ -368,7 +367,7 @@ class ShtootUser extends HTMLElement {
 
     try {
       await importKeyBundle(blob, pin, this.userID);
-      await initKeys(this.userID, this.apiUrl);
+      await initKeys(this.userID, KEYS_URL);
       alert('Key imported! The page will reload.');
       window.location.reload();
     } catch (_) {

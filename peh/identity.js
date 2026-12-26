@@ -48,9 +48,9 @@ export async function checkShtoot(shtoot, keys) {
   return { status: 'bad' };
 }
 
-// The key ozen has for someone now, or null. apiUrl is the GraphQL URL.
-export const fetchKey = (apiUrl, email) =>
-  fetch(`${apiUrl.replace('/graphql', '')}/key/${encodeURIComponent(email)}`)
+// The key kis has for someone now, or null. keysUrl is kis's (KEYS_URL in config.js).
+export const fetchKey = (keysUrl, email) =>
+  fetch(`${keysUrl}/key/${encodeURIComponent(email)}`)
     .then(r => r.ok ? r.json() : {}).then(j => j.publicKey || null).catch(() => null);
 
 // The keys this device has accepted for each sender, per signed-in user: the first one

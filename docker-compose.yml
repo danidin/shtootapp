@@ -81,6 +81,18 @@ services:
     depends_on:
       - kafka
 
+  # Public keys (see FORWARD.md).
+  kis:
+    build: ./kis
+    container_name: kis
+    environment:
+      - KAFKA_BROKER=kafka:9092
+      - KIS_PORT=4300
+    ports:
+      - "4300:4300"
+    depends_on:
+      - kafka
+
   # Push stays disabled locally unless FIREBASE_SERVICE_ACCOUNT_PATH points at a mounted key.
   meitar:
     build: ./meitar

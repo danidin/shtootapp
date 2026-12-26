@@ -35,6 +35,7 @@ const startServer = async () => {
     res.status(200).send('OK');
   });
 
+  // Keys moved to kis (see FORWARD.md). Kept for apps from before it, until step 7.
   app.get('/key/:email', (req: any, res: any) => {
     const publicKey = publicKeys.get(req.params.email) || null;
     res.json({ publicKey });

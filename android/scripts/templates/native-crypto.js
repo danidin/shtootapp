@@ -34,14 +34,10 @@ let activeUserID = null;
 // round-trip + EncryptedSharedPreferences hit per shtoot.
 const keyCache = new Map();
 
-function apiBaseFrom(url) {
-  return url.replace('/graphql', '');
-}
-
-// Resolves to the response, or null on a network error. ozen answers 403 when the
+// Resolves to the response, or null on a network error. kis answers 403 when the
 // sign-in token is missing, expired or for another email.
-function publishPublicKey(userID, apiBase, publicKeyB64) {
-  return fetch(`${apiBase}/key`, {
+function publishPublicKey(userID, keysUrl, publicKeyB64) {
+  return fetch(`${keysUrl}/key`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -73,29 +69,27 @@ export async function getStoredKeys(userID) {
   return s;
 }
 
-export async function initKeys(userID, baseApiUrl) {
+export async function initKeys(userID, keysUrl) {
   if (!ShtootCrypto) return null;
-  const apiBase = apiBaseFrom(baseApiUrl);
   const stored = await getStoredKeys(userID);
   if (!stored) return null;
-  await publishPublicKey(userID, apiBase, stored.publicKeyB64);
+  await publishPublicKey(userID, keysUrl, stored.publicKeyB64);
   return stored;
 }
 
-export async function createNewKey(userID, baseApiUrl) {
-  const apiBase = apiBaseFrom(baseApiUrl);
+export async function createNewKey(userID, keysUrl) {
   const { publicKeyB64 } = await ShtootCrypto.createKey({ userID });
   activeUserID = userID;
   const s = sentinel(userID, publicKeyB64);
   keyCache.set(userID, s);
-  const res = await publishPublicKey(userID, apiBase, publicKeyB64);
+  const res = await publishPublicKey(userID, keysUrl, publicKeyB64);
   // The key is stored; initKeys publishes it after the user signs in again.
   if (res && res.status === 403) throw new Error('unauthorized');
   return s;
 }
 
 // recipientB64 is the key this device accepted for the recipient (see IDENTITY.md),
-// not simply the one ozen has now.
+// not simply the one kis has now.
 export async function encryptForSpace(text, senderEmail, recipientB64, storedKeys) {
   const { envelope } = await ShtootCrypto.encryptForRecipients({
     userID: senderEmail,

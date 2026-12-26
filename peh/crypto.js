@@ -57,22 +57,21 @@ export async function getStoredKeys(userID) {
 }
 
 // Publishes the existing key to the server. Returns null if no key exists yet.
-export async function initKeys(userID, baseApiUrl) {
-  const apiBase = baseApiUrl.replace('/graphql', '');
+export async function initKeys(userID, keysUrl) {
   const db = await openDb();
   const stored = await dbGet(db, keyId(userID));
   if (!stored) return null;
 
   // (Re-)publish public key — server may have restarted and lost in-memory map
-  await publishPublicKey(userID, apiBase, stored.publicKeyB64);
+  await publishPublicKey(userID, keysUrl, stored.publicKeyB64);
 
   return stored;
 }
 
-// Resolves to the response, or null on a network error. ozen answers 403 when the
+// Resolves to the response, or null on a network error. kis answers 403 when the
 // sign-in token is missing, expired or for another email.
-function publishPublicKey(userID, apiBase, publicKeyB64) {
-  return fetch(`${apiBase}/key`, {
+function publishPublicKey(userID, keysUrl, publicKeyB64) {
+  return fetch(`${keysUrl}/key`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -84,15 +83,14 @@ function publishPublicKey(userID, apiBase, publicKeyB64) {
 
 // Generates a new key pair, stores it, and publishes it. Call only when the user
 // explicitly chooses to start fresh on a new device.
-export async function createNewKey(userID, baseApiUrl) {
-  const apiBase = baseApiUrl.replace('/graphql', '');
+export async function createNewKey(userID, keysUrl) {
   const db = await openDb();
   const keyPair = await crypto.subtle.generateKey(RSA_PARAMS, true, ['encrypt', 'decrypt']);
   const spki = await crypto.subtle.exportKey('spki', keyPair.publicKey);
   const publicKeyB64 = arrayBufferToBase64(spki);
   const stored = { privateKey: keyPair.privateKey, publicKeyB64 };
   await dbPut(db, keyId(userID), stored);
-  const res = await publishPublicKey(userID, apiBase, publicKeyB64);
+  const res = await publishPublicKey(userID, keysUrl, publicKeyB64);
   // The key is stored; initKeys publishes it after the user signs in again.
   if (res && res.status === 403) throw new Error('unauthorized');
   return stored;
@@ -113,7 +111,7 @@ async function rsaEncrypt(publicKey, data) {
 }
 
 // recipientB64 is the key this device accepted for the recipient (see IDENTITY.md),
-// not simply the one ozen has now.
+// not simply the one kis has now.
 export async function encryptForSpace(text, senderEmail, recipientB64, storedKeys) {
   const recipientPubKey = await importPublicKey(recipientB64);
   const senderPubKey = await importPublicKey(storedKeys.publicKeyB64);

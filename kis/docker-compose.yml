@@ -1,0 +1,10 @@
+version: '3.8'
+services:
+  kis:
+    build:
+      context: .
+    container_name: kis
+    restart: unless-stopped
+    environment:
+      - KAFKA_BROKER=kafka:29092
+      - KIS_PORT=4300

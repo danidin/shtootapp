@@ -170,7 +170,7 @@ deploy_partzoof() {
   echo "==> partzoof deployed."
 }
 
-# Single box running partzoof + ozen + meitar + boris + ayin + Caddy (see michaelserv/docker-compose.yml)
+# Single box running partzoof + ozen + meitar + boris + ayin + kis + Caddy (see michaelserv/docker-compose.yml)
 deploy_michaelserv() {
   : "${MICHAELSERV_SSH:?MICHAELSERV_SSH not set in hosts.conf}"
   : "${MICHAELSERV_PORT:?MICHAELSERV_PORT not set in hosts.conf}"
@@ -182,9 +182,9 @@ deploy_michaelserv() {
   tar -czf - -C "$SCRIPT_DIR" \
     --exclude=node_modules \
     --exclude='.git' \
-    ozen meitar partzoof boris ayin michaelserv \
+    ozen meitar partzoof boris ayin kis michaelserv \
     | ssh -p "$MICHAELSERV_PORT" -i "$MICHAELSERV_KEY" "$MICHAELSERV_SSH" \
-      "rm -rf ~/shtoot/ozen ~/shtoot/meitar ~/shtoot/partzoof ~/shtoot/boris ~/shtoot/ayin ~/shtoot/michaelserv && mkdir -p ~/shtoot \
+      "rm -rf ~/shtoot/ozen ~/shtoot/meitar ~/shtoot/partzoof ~/shtoot/boris ~/shtoot/ayin ~/shtoot/kis ~/shtoot/michaelserv && mkdir -p ~/shtoot \
        && tar -xzf - -C ~/shtoot \
        && cd ~/shtoot/michaelserv && docker compose up -d --build \
        && docker compose restart caddy"

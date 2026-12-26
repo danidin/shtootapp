@@ -9,6 +9,7 @@ Real-time messaging/social communication application with a decentralized archit
 | **ozen** | GraphQL backend (Apollo Server + TypeScript) with JWT auth, WebSocket subscriptions, and Kafka integration |
 | **boris** | Sign-in service: trades a Google ID token for a session token signed with its private key, and announces the public key on Kafka so other services can check sessions (see `AUTH.md`) |
 | **ayin** | Media service: stores each shtoot's photo on disk by its SHA-256 and serves it to the members of the space it was posted in (see `MEDIA.md`) |
+| **kis** | Keys service: serves each user's public key from `key-created` events and publishes new ones (see `FORWARD.md`) |
 | **meitar** | Notifications service: consumes `shtoot-said` and `fcm-token-*` events from Kafka and sends FCM push notifications |
 | **regesh** | Text → emoji model, trained in Python (`regesh/train.py`) and run on the device by `peh/emoji.js`, so encrypted messages get emojis too |
 | **peh** | Frontend built with vanilla Web Components - handles messaging UI, notifications, and real-time updates |
@@ -66,7 +67,7 @@ RSA-OAEP 2048-bit can only encrypt ~190 bytes directly. For messages of any leng
 └─────────────────┘     └─────────────────┘     └─────────────────┘
                               │
                         ┌─────▼─────┐
-                        │   Ozen    │
+                        │    kis    │
                         │ /key/:email│
                         └───────────┘
 ```
@@ -75,9 +76,8 @@ RSA-OAEP 2048-bit can only encrypt ~190 bytes directly. For messages of any leng
 
 | File | Role |
 |------|------|
-| `/ozen/index.ts` | `/key/:email` GET and `/key` POST endpoints |
-| `/ozen/partzoof-producer.ts` | `sendKeyCreatedEvent()` |
-| `/ozen/partzoof-consumer.ts` | Handles `key-created` events, exports `publicKeys` Map |
+| `/kis/index.ts` | `/key/:email` GET and `/key` POST endpoints, built from `key-created` events (`KEYS_URL` in `peh/config.js`) |
+| `/ozen/index.ts`, `partzoof-producer.ts`, `partzoof-consumer.ts` | The same endpoints, kept for apps from before kis until `FORWARD.md` step 7 |
 | `/peh/crypto.js` | Web Crypto helpers — `initKeys`, `createNewKey`, `exportKeyBundle`, `importKeyBundle`. Keys are scoped per user via `keyId(userID)` = `'keypair-' + userID` |
 | `/peh/identity.js` | Signing shtoots with the same RSA key (RSA-PSS), checking signatures, the export code (see `IDENTITY.md`) |
 | `/peh/shtoot-peh.js` | Key setup overlay on first load, encrypt on send, decrypt on receive |

@@ -180,6 +180,7 @@ No new buttons. Rotation is silent.
 2. **kis.** The service with `GET /key/:email` and `POST /key`, in docker-compose,
    `deploy.sh` and Caddy; a `kis` CNAME. The client (web and Android) uses kis for
    identity keys. Check that kis returns the same key as ozen for every user.
+   Built: `kis/`, `KEYS_URL` in `peh/config.js`.
 3. **Device keys, published and checked.** kis: `POST /keys`,
    `device-key-published`, `GET /keys/:email`. Client: device ID, device key, the
    signed statement, fetching and checking contacts' and its own device keys.
