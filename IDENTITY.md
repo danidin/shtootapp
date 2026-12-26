@@ -83,7 +83,8 @@ ozen passes it through unchecked into the `shtoot-said` event, as it does
 | Shtoot | Shown as |
 |---|---|
 | Valid signature from the remembered key | As today |
-| No signature (all messages from before this change) | As today, no mark |
+| No signature, from a sender with no valid signed shtoot earlier in history (messages from before this change, and senders on old apps) | As today, no mark |
+| No signature, after a valid signed shtoot from the same sender, in any space | The text, then the same red warning |
 | Signature doesn't verify, or the key isn't the remembered one | The text, then a red warning at its end: "Couldn't verify who sent this" |
 
 The ⚠️ for unencrypted messages in 1:1 stays.
@@ -149,6 +150,10 @@ with a 6-digit PIN still import.
 
 ## Decisions
 
-- Unsigned messages: no mark.
+- Unsigned messages: no mark, unless the sender has a valid signed shtoot earlier
+  in history. An insider can only add to the end of history, so a fake left
+  unsigned comes after the sender's real signed shtoots and is flagged. The client
+  finds each sender's first valid signature across all spaces (usually one check
+  per sender); the rest of a space is checked when it's opened.
 - Bad signatures: the text stays, with a red warning at its end.
 - Key change: sending is blocked until the user accepts the new key.

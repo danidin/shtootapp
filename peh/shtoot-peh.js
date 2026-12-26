@@ -344,7 +344,7 @@ class ShtootPeh extends HTMLElement {
     if ('Notification' in window && Notification.permission === 'granted' && shtoot.userID !== this.userID && shtoot.timestamp > this.connectedAt) {
       const body = shtoot._unreadable ? UNREADABLE : shtoot.text || (shtoot.media ? '📷 Photo' : '');
       const options = {
-        body: shtoot._sigBad ? `${body}\n⚠️ ${SIG_WARNING}` : body,
+        body: shtoot._sigBad || this._unsignedAfterSigned(shtoot) ? `${body}\n⚠️ ${SIG_WARNING}` : body,
         tag: shtoot.ID
       };
       if (this.swRegistration) {
@@ -414,7 +414,7 @@ class ShtootPeh extends HTMLElement {
       if (!s._encrypted && !s._unreadable && oneToOne) {
         displayText += '<span class="warn">⚠️</span>';
       }
-      if (s._sigBad) displayText += `<span class="sigwarn">${SIG_WARNING}</span>`;
+      if (s._sigBad || this._unsignedAfterSigned(s)) displayText += `<span class="sigwarn">${SIG_WARNING}</span>`;
       const photo = s.media ? `<div class="photo" data-media="${this._escapeHtml(s.media.id)}"></div>` : '';
       return `<div class="shtoot${mine ? ' mine' : ''}">
         ${displayText ? `<div dir="auto">${displayText}</div>` : ''}
@@ -560,6 +560,11 @@ class ShtootPeh extends HTMLElement {
     // Subscription replays the full backlog on every (re)connect (see
     // ozen/resolvers.ts shtootAdded.subscribe), so clear and let it rebuild.
     this.shtoots = [];
+    // Each sender's first validly signed shtoot (see _findFirstSigned), and how far
+    // the search got: rebuilt with the list.
+    this._firstSigned = new Map();
+    this._scanFrom = new Map();
+    this._senderScans = new Map();
     this._renderShtoots();
     const ws = this.ws = new WebSocket(this.wsUrl, 'graphql-transport-ws');
     this.ws.onopen = () => {
@@ -589,7 +594,10 @@ class ShtootPeh extends HTMLElement {
           const shtoot = msg.payload.data.shtootAdded;
           // Push synchronously so array order matches receive order — async
           // decryption below can finish in a different order than messages arrive.
+          shtoot._seq = this.shtoots.length; // its place in history (Kafka order)
+          shtoot._wireText = shtoot.text; // as signed: decryption replaces text
           this.shtoots.push(shtoot);
+          this._queueFirstSigned(shtoot.userID);
           await this._prepare(shtoot);
           this._notify(shtoot);
         }
@@ -644,11 +652,9 @@ class ShtootPeh extends HTMLElement {
 
   // Marks a shtoot whose signature doesn't match the sender's accepted keys (_sigBad),
   // and a second copy of a signed shtoot (_replay), which isn't shown. See IDENTITY.md.
-  async _checkSignature(s) {
-    s._wireText ??= s.text; // kept for checking again after a key is accepted
-    const keys = await this._acceptedKeys(s.userID);
-    if (!keys.length) return; // nothing to check against yet
-    const { status, n } = await checkShtoot({ ...s, text: s._wireText }, keys);
+  async _checkSignature(s, force = false) {
+    if (!await this._verify(s, force)) return; // nothing to check against yet
+    const { _sigStatus: status, _sigN: n } = s;
     s._sigBad = status === 'bad';
     // Maybe their key changed: offer the new one now, not on the next visit.
     if (s._sigBad && s.userID !== this.userID && this._inSpace(s)) {
@@ -661,6 +667,55 @@ class ShtootPeh extends HTMLElement {
     const id = `${s.userID} ${n}`;
     if (this._seenNonces.has(id) && this._seenNonces.get(id) !== s.ID) s._replay = true;
     else this._seenNonces.set(id, s.ID);
+  }
+
+  // Checks a shtoot's signature once, against the text as ozen sent it: sets
+  // _sigStatus ('valid', 'bad' or 'unsigned') and _sigN, its nonce. With force, again
+  // (after a key is accepted). Returns false if there's no accepted key to check with.
+  async _verify(s, force = false) {
+    if (s._sigStatus && !force) return true;
+    const keys = await this._acceptedKeys(s.userID);
+    if (!keys.length) return false;
+    const { status, n } = await checkShtoot({ ...s, text: s._wireText }, keys);
+    s._sigStatus = status;
+    s._sigN = n;
+    return true;
+  }
+
+  // An unsigned shtoot is suspect once its sender has signed: an insider can only add
+  // to the end of history, after the sender's real signed shtoots, and can leave a
+  // fake unsigned. Shtoots from before signing come earlier and stay unmarked.
+  _unsignedAfterSigned(s) {
+    if (s.sig && s._sigStatus !== 'unsigned') return false;
+    const first = this._firstSigned?.get(s.userID);
+    return !!first && first._seq < s._seq;
+  }
+
+  _queueFirstSigned(email) {
+    const prev = this._senderScans.get(email) || Promise.resolve();
+    this._senderScans.set(email, prev.then(() => this._findFirstSigned(email)).catch(() => {}));
+  }
+
+  // Finds the sender's first shtoot with a valid signature, in history order, in any
+  // space. Usually one check: a sender's first signed shtoot is normally valid. Picks
+  // up where it stopped, so the backlog is gone through once per sender.
+  async _findFirstSigned(email) {
+    const list = this.shtoots;
+    if (this._firstSigned.has(email)) return;
+    let i = this._scanFrom.get(email) || 0;
+    for (; i < list.length; i++) {
+      const s = list[i];
+      if (s.userID !== email || !s.sig) continue;
+      const checked = await this._verify(s);
+      if (list !== this.shtoots) return; // reconnected meanwhile: a new list
+      if (!checked) break; // no key for them yet: try again with their next shtoot
+      if (s._sigStatus === 'valid') {
+        this._firstSigned.set(email, s);
+        this._scheduleRender();
+        return;
+      }
+    }
+    this._scanFrom.set(email, i);
   }
 
   // The keys a sender's signatures are checked against: those this device has
@@ -724,10 +779,14 @@ class ShtootPeh extends HTMLElement {
 
   async _acceptKey({ email, key }) {
     rememberKey(this.userID, email, key);
-    // Their shtoots signed with the new key are valid now.
-    for (const s of this.shtoots.filter(s => s.userID === email && s._wireText !== undefined)) {
-      await this._checkSignature(s);
+    // Their shtoots signed with the new key are valid now, and their first valid one
+    // may be earlier.
+    for (const s of this.shtoots.filter(s => s.userID === email && s._sigStatus)) {
+      await this._checkSignature(s, true);
     }
+    this._firstSigned.delete(email);
+    this._scanFrom.delete(email);
+    this._queueFirstSigned(email);
     this._scheduleRender();
     this.errorEl.textContent = '';
     await this._checkKeyChanges();
