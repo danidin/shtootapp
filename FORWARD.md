@@ -129,13 +129,19 @@ it too, which `senderKey` does today):
 Once old device keys are gone, Kafka's copy of older messages can't be decrypted
 again. So each device keeps its own copy of what it has decrypted:
 
-- After decrypting a version 2 shtoot, the client stores `{text, mk, miv}` by
-  shtoot ID in a local history store, encrypted at rest with a key that never
-  leaves the device (a non-extractable Web Crypto AES key on the web; an Android
-  Keystore key on Android).
+- After decrypting a shtoot, version 1 or 2, the client stores what it decrypted
+  to (the text, or `{t, mk, miv}` with a photo) in a local history store, by the
+  SHA-256 of the envelope, so the entry belongs to that exact ciphertext whatever
+  ID it comes with. Entries are encrypted at rest with an AES key kept beside the
+  device's other keys: a non-extractable Web Crypto key in IndexedDB on the web;
+  on Android, a key in `CryptoStore` (Keystore-protected), handed to the WebView
+  at load and imported non-extractable.
 - When loading, it reads the store first and decrypts only what's missing. This
   also stops the full decrypt on every load and space switch.
-- Version 1 shtoots stay readable with the identity key and don't need the store.
+- Shtoots in spaces that aren't open are decrypted and stored in the background,
+  so the store has everything before step 6 deletes a key.
+- Version 1 is stored too, so "Generate new key…" loses no history on a device:
+  older messages come from the store, not the old key.
 
 ### What the user sees
 
@@ -203,13 +209,21 @@ No new buttons. Rotation is silent.
    Built: `peh/envelope.js` (`encryptForDevices`, `keyIdOf`), version 2 in
    `decryptMessage` and `CryptoStore.decryptEnvelope`, `_encrypt` in
    `shtoot-peh.js`, and meitar's size limit.
-5. **The local history store.** Store decrypted version 2 shtoots; read it first.
+5. **The local history store.** Store decrypted shtoots (both versions); read it
+   first; fill it in the background for spaces that aren't open. "Generate new
+   key…" then says history stays on your devices.
+   Built: `peh/history.js`, `historyKey` in `crypto.js` (and the Android version,
+   from `CryptoStore`), `_open` and the background fill in `shtoot-peh.js`.
 6. **Rotation and deletion.** Weekly new key, previous key deleted after 7 days,
    device keys over 30 days ignored. Test with the clock moved forward.
 7. **ozen drops `/key`**, once no app older than step 2 is in use.
 
 ## Later
 
+- **Link a device**, in place of the export blob and code. The new device shows a
+  QR code with its device key; an existing device scans it and sends the identity
+  key encrypted to that device key, through kis. Nothing to copy by hand, and no
+  blob to leak, which is today the likeliest way the identity key gets out.
 - Copying the history store to a new device (encrypted to its device key).
 - A "Your devices" list in the profile, from `GET /keys/<me>`, so a device key
   published by someone holding the identity key is seen.

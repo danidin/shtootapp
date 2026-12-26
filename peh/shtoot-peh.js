@@ -1,9 +1,10 @@
-import { initKeys, createNewKey, importKeyBundle, encryptForSpace, decryptMessage, getStoredKeys, signShtoot, signDeviceKey, ensureDeviceKey } from './crypto.js';
+import { initKeys, createNewKey, importKeyBundle, encryptForSpace, decryptMessage, getStoredKeys, signShtoot, signDeviceKey, ensureDeviceKey, historyKey } from './crypto.js';
 import { gql } from './gql.js';
 import { GRAPHQL_URL, GRAPHQL_WS_URL, MEDIA_URL, KEYS_URL } from './config.js';
 import { emojiFor, ready as emojiReady } from './emoji.js';
 import { encryptFile, decryptFile } from './media-crypto.js';
 import { encryptForDevices, keyIdOf } from './envelope.js';
+import { openHistory } from './history.js';
 import { checkShtoot, fetchKey, knownKeys, rememberKey, verificationCode, fetchDeviceKeys, checkDeviceKeys, DEVICE_KEY_REFRESH } from './identity.js';
 
 // Shown at the end of a shtoot whose signature doesn't match the sender's key.
@@ -16,6 +17,16 @@ const UNREADABLE = "🔒 Can't be read with this device's key";
 const NOT_FOR_DEVICE = "🔒 Sent before this device was set up";
 // Shown in place of an envelope from a newer app (an e2e version this one doesn't know).
 const OUTDATED = "🔒 Update Shtoot to read this";
+
+// The parsed envelope of an encrypted shtoot's text, or null.
+const envelopeOf = (text) => {
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === 'object' && 'e2e' in parsed ? parsed : null;
+  } catch (_) {
+    return null;
+  }
+};
 
 class ShtootPeh extends HTMLElement {
   constructor() {
@@ -572,6 +583,7 @@ class ShtootPeh extends HTMLElement {
     this._firstSigned = new Map();
     this._scanFrom = new Map();
     this._senderScans = new Map();
+    this._backfill = [];
     this._renderShtoots();
     const ws = this.ws = new WebSocket(this.wsUrl, 'graphql-transport-ws');
     this.ws.onopen = () => {
@@ -642,7 +654,10 @@ class ShtootPeh extends HTMLElement {
   async _prepare(s) {
     const isNew = Number(s.timestamp) > this.connectedAt;
     s._deferred = !isNew && (this.waitingForSpace || !this._inSpace(s));
-    if (s._deferred) return;
+    if (s._deferred) {
+      this._queueBackfill(s);
+      return;
+    }
     s._pending = true;
     this._scheduleRender();
     try {
@@ -833,12 +848,9 @@ class ShtootPeh extends HTMLElement {
   }
 
   async _decryptIfE2E(shtoot) {
-    let version, parsed;
-    try {
-      parsed = JSON.parse(shtoot.text);
-      if (parsed && typeof parsed === 'object' && 'e2e' in parsed) version = parsed.e2e;
-    } catch (_) {}
-    if (version === undefined) return;
+    const parsed = envelopeOf(shtoot.text);
+    if (!parsed) return;
+    const version = parsed.e2e;
     // _unreadable holds the placeholder shown instead of the text.
     if (version !== 1 && version !== 2) {
       shtoot._unreadable = OUTDATED;
@@ -849,7 +861,7 @@ class ShtootPeh extends HTMLElement {
     const keys = this.cryptoKeys || await (this._storedKeys ??= getStoredKeys(this.userID));
     if (!keys) return;
     try {
-      shtoot.text = await decryptMessage(shtoot.text, keys.privateKey, this.userID);
+      shtoot.text = await this._open(shtoot.text, keys);
       shtoot._encrypted = true;
       shtoot._unreadable = '';
     } catch (_) {
@@ -868,6 +880,45 @@ class ShtootPeh extends HTMLElement {
         if (typeof mk === 'string' && typeof miv === 'string') this._mediaKeys.set(shtoot.media.id, { mk, miv });
         shtoot.text = typeof t === 'string' ? t : '';
       } catch (_) {}
+    }
+  }
+
+  // This device's history store (see history.js), opened once; null if it can't be.
+  _historyStore() {
+    return this._history ??= historyKey(this.userID).then(key => openHistory(this.userID, key))
+      .catch(err => { console.error('No history store:', err); return null; });
+  }
+
+  // An envelope's plaintext: from the history store if this device opened it before,
+  // else decrypted and stored. Throws if it can't be opened.
+  async _open(envelope, keys) {
+    const history = await this._historyStore();
+    const saved = history && await history.get(envelope);
+    if (saved !== undefined && saved !== null) return saved;
+    const plaintext = await decryptMessage(envelope, keys.privateKey, this.userID);
+    history?.put(envelope, plaintext);
+    return plaintext;
+  }
+
+  // Shtoots of spaces that aren't open are decrypted and stored in the background, a
+  // few at a time after the open space has loaded, so the history store has
+  // everything before an old key is deleted (see FORWARD.md).
+  _queueBackfill(s) {
+    if (!envelopeOf(s._wireText)) return;
+    this._backfill.push(s);
+    this._backfillRun ??= new Promise(r => setTimeout(r, 2000)).then(() => this._runBackfill())
+      .catch(() => {}).finally(() => { this._backfillRun = null; });
+  }
+
+  async _runBackfill() {
+    const keys = this.cryptoKeys || await (this._storedKeys ??= getStoredKeys(this.userID));
+    if (!keys) return;
+    while (this._backfill.length) {
+      const s = this._backfill.shift();
+      // Opened meanwhile: _prepare does it.
+      if (!s._deferred) continue;
+      try { await this._open(s._wireText, keys); } catch (_) {}
+      await new Promise(r => setTimeout(r, 10));
     }
   }
 

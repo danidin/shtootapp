@@ -66,6 +66,7 @@ const filesToTransform = [
   'media-crypto.js',
   'identity.js',
   'envelope.js',
+  'history.js',
 ];
 
 for (const file of filesToTransform) {

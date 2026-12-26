@@ -248,6 +248,22 @@ export async function importKeyBundle(blob, pin, userID) {
   return stored;
 }
 
+// The key that encrypts this device's history store (see history.js): made here and
+// never exported. Tabs take turns, so two tabs opened at once don't make two.
+export async function historyKey(userID) {
+  const id = 'history-' + userID;
+  const run = async () => {
+    const db = await openDb();
+    let key = await dbGet(db, id);
+    if (!key) {
+      key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+      await dbPut(db, id, key);
+    }
+    return key;
+  };
+  return navigator.locks ? navigator.locks.request(id, run) : run();
+}
+
 // This device's key for userID, with its key ID, looked up once.
 const deviceKeys = new Map();
 function deviceKeyFor(userID) {

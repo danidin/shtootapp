@@ -184,7 +184,8 @@ class ShtootUser extends HTMLElement {
           <h3>Generate a new key?</h3>
           <p>Do this only if you think your key, or an export of it, got into the wrong hands.</p>
           <ul>
-            <li>Encrypted messages from before can't be read with the new key.</li>
+            <li>Messages already on your devices stay readable there. A device you add
+              later can't read them.</li>
             <li>Your contacts will see that your key changed, and have to accept the new one
               before they can send you encrypted messages. Compare codes with them.</li>
             <li>Your other devices keep the old key. Export the new key here and import it

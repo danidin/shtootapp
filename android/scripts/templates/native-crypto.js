@@ -122,6 +122,15 @@ export async function signDeviceKey(storedKeys, fields) {
   return signDeviceKeyWith(fields, signer(storedKeys), storedKeys.publicKeyB64);
 }
 
+// The key that encrypts this device's history store (see history.js). CryptoStore
+// keeps it, protected by the Keystore; the WebView holds it only in memory, as a
+// non-extractable key.
+export async function historyKey(userID) {
+  const { key } = await ShtootCrypto.historyKey({ userID });
+  const raw = Uint8Array.from(atob(key), c => c.charCodeAt(0));
+  return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+}
+
 // This device's own encryption key (see FORWARD.md), kept by CryptoStore beside the
 // identity key and never exported. Returns { device, publicKeyB64, at }: made if
 // there's none, given a new time if its time is older than maxAge ms.

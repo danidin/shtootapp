@@ -134,6 +134,20 @@ public class CryptoStore {
         return new DeviceKey(device, pub, at);
     }
 
+    private static String historyPref(String userId) { return "history-" + userId + "-key"; }
+
+    /** The AES-256 key for the WebView's history store (see peh/history.js), base64. Made if there's none. */
+    public synchronized String historyKey(String userId) {
+        String key = prefs.getString(historyPref(userId), null);
+        if (key == null) {
+            byte[] raw = new byte[32];
+            new SecureRandom().nextBytes(raw);
+            key = Base64.encodeToString(raw, Base64.NO_WRAP);
+            prefs.edit().putString(historyPref(userId), key).commit();
+        }
+        return key;
+    }
+
     public void clearKey(String userId) {
         prefs.edit().remove(privKey(userId)).remove(pubKey(userId)).apply();
     }

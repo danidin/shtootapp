@@ -83,6 +83,19 @@ public class ShtootCryptoPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void historyKey(PluginCall call) {
+        String userId = requireUserID(call);
+        if (userId == null) return;
+        try {
+            JSObject res = new JSObject();
+            res.put("key", store().historyKey(userId));
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("historyKey failed: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
     public void clearKey(PluginCall call) {
         String userId = requireUserID(call);
         if (userId == null) return;
