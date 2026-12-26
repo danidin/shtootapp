@@ -18,6 +18,7 @@ import java.security.MessageDigest;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.SecureRandom;
+import java.security.Signature;
 import java.security.spec.MGF1ParameterSpec;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
@@ -192,10 +193,22 @@ public class CryptoStore {
     }
 
     /**
-     * Mirrors peh/crypto.js exportKeyBundle — exports PKCS8 private key encrypted with
-     * a PBKDF2-derived key from a 6-digit PIN. Returns { blob, pin }.
+     * Signs a shtoot with the stored RSA key, using RSA-PSS (see IDENTITY.md). Conscrypt's
+     * SHA256withRSA/PSS uses MGF1 with SHA-256 and a 32-byte salt, as peh/identity.js
+     * does; the WebView checks each signature before sending it.
      */
-    public JSONObject exportBundle(String userId) throws Exception {
+    public String sign(String userId, String data) throws Exception {
+        Signature s = Signature.getInstance("SHA256withRSA/PSS");
+        s.initSign(loadPrivateKey(userId));
+        s.update(data.getBytes(StandardCharsets.UTF_8));
+        return Base64.encodeToString(s.sign(), Base64.NO_WRAP);
+    }
+
+    /**
+     * Mirrors peh/crypto.js exportKeyBundle — exports PKCS8 private key encrypted with
+     * a PBKDF2-derived key from the export code, which the WebView makes. Returns the blob.
+     */
+    public String exportBundle(String userId, String pin) throws Exception {
         String privB64 = prefs.getString(privKey(userId), null);
         String pubB64 = prefs.getString(pubKey(userId), null);
         if (privB64 == null || pubB64 == null) throw new IllegalStateException("No key to export for " + userId);
@@ -206,7 +219,6 @@ public class CryptoStore {
         byte[] iv = new byte[12];
         rng.nextBytes(iv);
 
-        String pin = String.format("%06d", rng.nextInt(1_000_000));
         SecretKey pinKey = derivePinKey(pin, salt);
 
         byte[] pkcs8 = Base64.decode(privB64, Base64.NO_WRAP);
@@ -220,12 +232,7 @@ public class CryptoStore {
         bundle.put("ct", Base64.encodeToString(ct, Base64.NO_WRAP));
         bundle.put("pub", pubB64);
 
-        String blob = Base64.encodeToString(bundle.toString().getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
-
-        JSONObject out = new JSONObject();
-        out.put("blob", blob);
-        out.put("pin", pin);
-        return out;
+        return Base64.encodeToString(bundle.toString().getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
     }
 
     public String importBundle(String userId, String blob, String pin) throws Exception {

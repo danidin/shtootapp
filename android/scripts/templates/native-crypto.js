@@ -18,6 +18,8 @@
  *     fingerprinting / publishing.
  */
 
+import { makeSig, newExportCode, normalizeExportCode } from './identity.js';
+
 const Plugins = window.Capacitor && window.Capacitor.Plugins;
 const ShtootCrypto = Plugins && Plugins.ShtootCrypto;
 
@@ -114,6 +116,14 @@ export async function decryptMessage(encryptedJson, _privateKey) {
   return plaintext;
 }
 
+// Returns the shtoot's `sig` field (see identity.js). Native code signs with the
+// stored key; identity.js checks the signature before it's sent.
+export async function signShtoot(storedKeys, fields) {
+  return makeSig(fields, async (data) =>
+    (await ShtootCrypto.sign({ userID: storedKeys.userID, data })).signature,
+    storedKeys.publicKeyB64);
+}
+
 export async function clearStoredKey(userID) {
   if (!ShtootCrypto) return;
   await ShtootCrypto.clearKey({ userID });
@@ -124,12 +134,13 @@ export async function clearStoredKey(userID) {
 export async function exportKeyBundle(storedKeys) {
   const userID = storedKeys && storedKeys.userID;
   if (!userID) throw new Error('storedKeys.userID required for export');
-  const { blob, pin } = await ShtootCrypto.exportBundle({ userID });
+  const pin = newExportCode();
+  const { blob } = await ShtootCrypto.exportBundle({ userID, pin: normalizeExportCode(pin) });
   return { blob, pin };
 }
 
 export async function importKeyBundle(blob, pin, userID) {
-  const { publicKeyB64 } = await ShtootCrypto.importBundle({ userID, blob, pin });
+  const { publicKeyB64 } = await ShtootCrypto.importBundle({ userID, blob, pin: normalizeExportCode(pin) });
   activeUserID = userID;
   const s = sentinel(userID, publicKeyB64);
   keyCache.set(userID, s);

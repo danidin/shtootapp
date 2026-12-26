@@ -1,3 +1,5 @@
+import { PSS, makeSig, newExportCode, normalizeExportCode } from './identity.js';
+
 const DB_NAME = 'shtoot-crypto';
 const STORE_NAME = 'keys';
 const keyId = (userID) => 'keypair-' + userID;
@@ -140,6 +142,29 @@ export async function encryptForSpace(text, senderEmail, recipientEmail, storedK
   });
 }
 
+// The RSA-PSS copy of each stored private key, for signing. Web Crypto ties a key to
+// one algorithm, so the RSA-OAEP key is exported and imported again. Keys made before
+// export support can't be exported, and can't sign (null).
+const signingKeys = new WeakMap();
+
+function signingKey(storedKeys) {
+  if (!signingKeys.has(storedKeys)) {
+    signingKeys.set(storedKeys, crypto.subtle.exportKey('pkcs8', storedKeys.privateKey)
+      .then(pkcs8 => crypto.subtle.importKey('pkcs8', pkcs8, { name: 'RSA-PSS', hash: 'SHA-256' }, false, ['sign']))
+      .catch(() => null));
+  }
+  return signingKeys.get(storedKeys);
+}
+
+// Returns the shtoot's `sig` field (see identity.js), or null if this key can't sign.
+export async function signShtoot(storedKeys, fields) {
+  const key = await signingKey(storedKeys);
+  if (!key) return null;
+  return makeSig(fields, async (data) =>
+    arrayBufferToBase64(await crypto.subtle.sign(PSS, key, new TextEncoder().encode(data))),
+    storedKeys.publicKeyB64);
+}
+
 export async function clearStoredKey(userID) {
   const db = await openDb();
   return new Promise((resolve, reject) => {
@@ -165,10 +190,10 @@ async function derivePinKey(pin, salt) {
 
 export async function exportKeyBundle(storedKeys) {
   const pkcs8 = await crypto.subtle.exportKey('pkcs8', storedKeys.privateKey);
-  const pin = String(Math.floor(100000 + Math.random() * 900000));
+  const pin = newExportCode();
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const pinKey = await derivePinKey(pin, salt);
+  const pinKey = await derivePinKey(normalizeExportCode(pin), salt);
   const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, pinKey, pkcs8);
   const bundle = {
     salt: arrayBufferToBase64(salt.buffer),
@@ -181,7 +206,7 @@ export async function exportKeyBundle(storedKeys) {
 
 export async function importKeyBundle(blob, pin, userID) {
   const { salt, iv, ct, pub } = JSON.parse(atob(blob));
-  const pinKey = await derivePinKey(pin, base64ToArrayBuffer(salt));
+  const pinKey = await derivePinKey(normalizeExportCode(pin), base64ToArrayBuffer(salt));
   const pkcs8 = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: base64ToArrayBuffer(iv) },
     pinKey,

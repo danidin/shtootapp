@@ -24,9 +24,12 @@ device that has a key can sign at once.
 - Web: Web Crypto ties a key to one algorithm, so at load the stored private key is
   exported (`pkcs8`) and imported a second time as RSA-PSS for `sign`. Keys made
   before export support are non-extractable and can't sign (see step 6).
-- Android: the `ShtootCrypto` plugin gets a `sign` method that signs with the same
-  stored key (`SHA256withRSA/PSS`, parameters set explicitly to match the web).
-- Verifying needs only public keys, so it runs in JavaScript on both.
+- Android: the `ShtootCrypto` plugin's `sign` method signs with the same stored key
+  (`SHA256withRSA/PSS`, whose defaults, MGF1-SHA-256 and a 32-byte salt, match the
+  web).
+- Before sending, the client checks the signature against its own public key, and
+  sends the shtoot unsigned if it doesn't verify, rather than flagged for everyone.
+- Shared code, which needs only public keys, is in `peh/identity.js`.
 
 ### What is signed
 
@@ -94,8 +97,9 @@ key, including at first contact, which remembering keys alone can't catch.
 - **Old messages** stay unsigned.
 - **Deniability**: a signature proves authorship to anyone, not only to the
   recipient.
-- **Weak key export** (6-digit PIN, `Math.random`): a leaked blob gives both
-  decryption and signing. A separate fix (see the end).
+- **Key export**: a leaked blob plus its code gives both decryption and signing.
+  The code is now 16 random characters (80 bits) instead of a 6-digit PIN, so the
+  blob alone can't be cracked.
 - Forward secrecy and the rest of `SIGNAL.md` are unchanged. When we move to a
   new scheme, the RSA key signs the new identity key, so remembered keys carry
   over without new warnings.
@@ -110,6 +114,7 @@ key, including at first contact, which remembering keys alone can't catch.
      `pkcs8` once);
    - Android: `ShtootCrypto.sign`, and `native-crypto.js` to match;
    - `shtoot-peh.js` sends `sig` with every shtoot, in every space.
+   Code done 2026-12-26, not yet released.
 3. **Verifying**: fetch and remember each sender's key, verify on arrival, the
    marks above, drop replayed nonces.
 4. **Encrypting to the remembered key**, the key-change warning and accepting a
@@ -119,8 +124,10 @@ key, including at first contact, which remembering keys alone can't catch.
    new key (the export flow already does this), since that user can't sign.
 7. Later: the FCM service verifies before notifying.
 
-A separate small fix, worth doing with step 2: the export PIN from
-`crypto.getRandomValues`, and longer than 6 digits.
+Done with step 2: the export's 6-digit PIN became a 16-character code from
+`crypto.getRandomValues` (Crockford base32, `XXXX-XXXX-XXXX-XXXX`; typing it in
+lower case, with spaces, or with O for 0 and I or L for 1 still works). Old exports
+with a 6-digit PIN still import.
 
 ## Decisions
 

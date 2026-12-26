@@ -1,4 +1,4 @@
-import { initKeys, createNewKey, importKeyBundle, encryptForSpace, decryptMessage, getStoredKeys } from './crypto.js';
+import { initKeys, createNewKey, importKeyBundle, encryptForSpace, decryptMessage, getStoredKeys, signShtoot } from './crypto.js';
 import { gql } from './gql.js';
 import { GRAPHQL_URL, GRAPHQL_WS_URL, MEDIA_URL } from './config.js';
 import { emojiFor, ready as emojiReady } from './emoji.js';
@@ -187,7 +187,7 @@ class ShtootPeh extends HTMLElement {
           <div id="key-import-form" style="display:none">
             <p>Export key on your other device and paste the blob:</p>
             <textarea id="setup-blob" placeholder="Paste blob here…"></textarea>
-            <input type="text" id="setup-pin" placeholder="PIN" maxlength="6" inputmode="numeric">
+            <input type="text" id="setup-pin" placeholder="Code" autocapitalize="characters" autocomplete="off" spellcheck="false">
             <div class="setup-error" id="setup-error"></div>
             <div class="btn-row">
               <button class="primary" id="setup-import-btn">Import</button>
@@ -647,9 +647,9 @@ class ShtootPeh extends HTMLElement {
     this.sendBtn.disabled = true;
     this.sendBtn.textContent = 'Sending…';
     try {
-      const keys = this._is1to1Space(this.space)
-        ? this.cryptoKeys || await getStoredKeys(this.userID)
-        : null;
+      const myKeys = this.cryptoKeys || await getStoredKeys(this.userID);
+      // Encrypted in 1:1 only; signed everywhere (see IDENTITY.md).
+      const keys = this._is1to1Space(this.space) ? myKeys : null;
       let mediaId = null;
       if (attachment) {
         // Normally already uploaded since it was picked. Again if that failed, or if
@@ -673,11 +673,13 @@ class ShtootPeh extends HTMLElement {
         const recipientEmail = this._getRecipientEmail(this.space) || this.userID;
         text = await encryptForSpace(text, this.userID, recipientEmail, keys, this.apiUrl);
       }
+      const space = this.space || '';
+      const sig = myKeys ? await signShtoot(myKeys, { from: this.userID, space, text, mediaId }) : null;
       await gql(this.apiUrl, this.jwt,
-        `mutation($userID: ID!, $text: String!, $space: String, $mediaId: ID) {
-          createShtoot(userID: $userID, text: $text, space: $space, mediaId: $mediaId) { ID }
+        `mutation($userID: ID!, $text: String!, $space: String, $mediaId: ID, $sig: String) {
+          createShtoot(userID: $userID, text: $text, space: $space, mediaId: $mediaId, sig: $sig) { ID }
         }`,
-        { userID: this.userID, text, space: this.space || '', mediaId });
+        { userID: this.userID, text, space, mediaId, sig });
       this.textarea.value = '';
       if (attachment && this.attachment === attachment) this._clearAttachment();
     } catch (err) {
@@ -723,7 +725,7 @@ class ShtootPeh extends HTMLElement {
     errEl.textContent = '';
 
     if (!blob || !pin) {
-      errEl.textContent = 'Please enter both the blob and PIN.';
+      errEl.textContent = 'Please enter both the blob and code.';
       return;
     }
 
@@ -736,7 +738,7 @@ class ShtootPeh extends HTMLElement {
       this.cryptoKeys = await initKeys(this.userID, this.apiUrl);
       this._hideKeySetup();
     } catch (_) {
-      errEl.textContent = 'Import failed — check your blob and PIN.';
+      errEl.textContent = 'Import failed — check your blob and code.';
       btn.disabled = false;
       btn.textContent = 'Import';
     }

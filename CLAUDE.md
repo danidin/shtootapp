@@ -79,6 +79,7 @@ RSA-OAEP 2048-bit can only encrypt ~190 bytes directly. For messages of any leng
 | `/ozen/partzoof-producer.ts` | `sendKeyCreatedEvent()` |
 | `/ozen/partzoof-consumer.ts` | Handles `key-created` events, exports `publicKeys` Map |
 | `/peh/crypto.js` | Web Crypto helpers — `initKeys`, `createNewKey`, `exportKeyBundle`, `importKeyBundle`, `clearStoredKey`. Keys are scoped per user via `keyId(userID)` = `'keypair-' + userID` |
+| `/peh/identity.js` | Signing shtoots with the same RSA key (RSA-PSS), checking signatures, the export code (see `IDENTITY.md`) |
 | `/peh/shtoot-peh.js` | Key setup overlay on first load, encrypt on send, decrypt on receive |
 | `/peh/shtoot-user.js` | Export key / Import key UI in profile sidebar |
 
@@ -103,18 +104,18 @@ Encrypted messages stored in `text` field as JSON:
 On first load, if no key exists in IndexedDB, a blocking overlay prompts the user to choose:
 
 - **"This is my first device"** — calls `createNewKey()`, generates and publishes a fresh key pair
-- **"I have Shtoot on another device"** — shows import form (blob + PIN)
+- **"I have Shtoot on another device"** — shows import form (blob + code)
 
 No key is ever created silently. `initKeys()` only publishes an existing key; `createNewKey()` is the explicit first-time path.
 
 ### Key Migration (device-to-device)
 
-Keys can be migrated from one device to another via an encrypted export blob + 6-digit PIN.
+Keys can be migrated from one device to another via an encrypted export blob + a 16-character code (Crockford base32, `XXXX-XXXX-XXXX-XXXX`, made by `newExportCode` in `peh/identity.js`). Old exports with a 6-digit PIN still import.
 
-**Export (old device):** Profile sidebar → "Export key…" → copy the blob and note the PIN
+**Export (old device):** Profile sidebar → "Export key…" → copy the blob and note the code
 **Import (new device):** either via the setup overlay on first load, or Profile sidebar → "Import key…"
 
-The blob is the private key encrypted with AES-GCM using a key derived from the PIN via PBKDF2 (600k iterations). The private key never touches the server.
+The blob is the private key encrypted with AES-GCM using a key derived from the code via PBKDF2 (600k iterations). The private key never touches the server.
 
 > Note: keys generated before migration support was added are non-extractable. "Export key…" will offer to regenerate a new key pair — old encrypted messages become unreadable after regeneration.
 

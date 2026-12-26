@@ -64,6 +64,7 @@ const filesToTransform = [
   'config.js',
   'emoji.js',
   'media-crypto.js',
+  'identity.js',
 ];
 
 for (const file of filesToTransform) {

@@ -6,8 +6,6 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
-import org.json.JSONObject;
-
 @CapacitorPlugin(name = "ShtootCrypto")
 public class ShtootCryptoPlugin extends Plugin {
 
@@ -114,15 +112,33 @@ public class ShtootCryptoPlugin extends Plugin {
         }
     }
 
+    // Signs a shtoot's signed text (see peh/identity.js) with the stored key.
+    @PluginMethod
+    public void sign(PluginCall call) {
+        String userId = requireUserID(call);
+        if (userId == null) return;
+        String data = call.getString("data");
+        if (data == null) { call.reject("data required"); return; }
+        try {
+            JSObject res = new JSObject();
+            res.put("signature", store().sign(userId, data));
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("sign failed: " + e.getMessage(), e);
+        }
+    }
+
+    // The code that protects the export is made in JavaScript (peh/identity.js), and
+    // passed here already normalized.
     @PluginMethod
     public void exportBundle(PluginCall call) {
         String userId = requireUserID(call);
         if (userId == null) return;
+        String pin = call.getString("pin");
+        if (pin == null || pin.isEmpty()) { call.reject("pin required"); return; }
         try {
-            JSONObject out = store().exportBundle(userId);
             JSObject res = new JSObject();
-            res.put("blob", out.getString("blob"));
-            res.put("pin", out.getString("pin"));
+            res.put("blob", store().exportBundle(userId, pin));
             call.resolve(res);
         } catch (Exception e) {
             call.reject("exportBundle failed: " + e.getMessage(), e);

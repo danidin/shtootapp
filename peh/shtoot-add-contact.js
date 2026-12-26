@@ -1,3 +1,5 @@
+import { normalizeSpace } from './identity.js';
+
 class ShtootAddContact extends HTMLElement {
   constructor() {
     super();
@@ -88,10 +90,10 @@ class ShtootAddContact extends HTMLElement {
   _addContact(email) {
     email = email.trim();
     if (!email) return;
-    // The same spelling ozen gives the space (normalizeSpace in ozen/resolvers.ts):
-    // otherwise this page waits on a spelling no message will have. The box may
-    // hold several comma-separated emails; adding yourself gives a space of just you.
-    const space = [...new Set(`${this.userEmail},${email}`.split(',').map(m => m.trim()).filter(Boolean))].sort().join(',');
+    // The same spelling ozen gives the space: otherwise this page waits on a spelling
+    // no message will have. The box may hold several comma-separated emails; adding
+    // yourself gives a space of just you.
+    const space = normalizeSpace(`${this.userEmail},${email}`);
     const params = new URLSearchParams(window.location.search);
     params.set('space', space);
     window.location.search = params.toString();

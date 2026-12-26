@@ -142,8 +142,8 @@ class ShtootUser extends HTMLElement {
           <h3>Export Key to New Device</h3>
           <p>Copy this blob to your new device:</p>
           <textarea id="export-blob" readonly></textarea>
-          <p>PIN: <span class="pin" id="export-pin"></span></p>
-          <p><small>Keep the PIN separate from the blob. You'll need both to import on the new device.</small></p>
+          <p>Code: <span class="pin" id="export-pin"></span></p>
+          <p><small>Keep the code separate from the blob. You'll need both to import on the new device.</small></p>
           <div class="btn-row">
             <button class="btn-primary" id="copy-blob">Copy blob</button>
             <button id="close-export">Close</button>
@@ -156,7 +156,7 @@ class ShtootUser extends HTMLElement {
           <h3>Import Key from Another Device</h3>
           <p>Paste the blob from your old device:</p>
           <textarea id="import-blob" placeholder="Paste blob here…"></textarea>
-          <input type="text" id="import-pin" placeholder="PIN" maxlength="6" inputmode="numeric">
+          <input type="text" id="import-pin" placeholder="Code" autocapitalize="characters" autocomplete="off" spellcheck="false">
           <div id="import-error" class="error"></div>
           <div class="btn-row">
             <button class="btn-primary" id="do-import">Import</button>
@@ -235,7 +235,7 @@ class ShtootUser extends HTMLElement {
     errEl.textContent = '';
 
     if (!blob || !pin) {
-      errEl.textContent = 'Please enter both the blob and PIN.';
+      errEl.textContent = 'Please enter both the blob and code.';
       return;
     }
 
@@ -249,7 +249,7 @@ class ShtootUser extends HTMLElement {
       alert('Key imported! The page will reload.');
       window.location.reload();
     } catch (_) {
-      errEl.textContent = 'Import failed — check your blob and PIN.';
+      errEl.textContent = 'Import failed — check your blob and code.';
       btn.disabled = false;
       btn.textContent = 'Import';
     }
