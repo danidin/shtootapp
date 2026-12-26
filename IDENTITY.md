@@ -1,0 +1,129 @@
+# Signed shtoots
+
+Today nothing proves who wrote a shtoot. `userID` is whatever ozen puts in the
+event, and an E2E envelope can be built by anyone, since it only uses public keys.
+So an insider (anyone who controls michaelserv, Kafka, boris's signing key or ozen)
+can:
+
+- write a `shtoot-said` event "from" anyone, in any space, encrypted or not;
+- swap a user's public key (`key-created`, or what `/key/:email` returns) and read
+  and re-encrypt 1:1 messages in the middle, with nobody noticing;
+- mint a session for anyone with boris's key and post through the normal API.
+
+Server checks don't help: the insider runs them. The fix is a key that only the
+user's devices hold, and that the other person's device remembers.
+
+## The design
+
+**Sign every shtoot with the user's existing RSA key.** The same RSA-2048 key pair
+that decrypts (RSA-OAEP) also signs, with **RSA-PSS** (SHA-256, MGF1-SHA-256, salt
+32 bytes). Using one RSA key for OAEP and PSS is proven safe (Haber and Pinkas,
+2001). One key means nothing new to create, move, back up or verify, and every
+device that has a key can sign at once.
+
+- Web: Web Crypto ties a key to one algorithm, so at load the stored private key is
+  exported (`pkcs8`) and imported a second time as RSA-PSS for `sign`. Keys made
+  before export support are non-extractable and can't sign (see step 6).
+- Android: the `ShtootCrypto` plugin gets a `sign` method that signs with the same
+  stored key (`SHA256withRSA/PSS`, parameters set explicitly to match the web).
+- Verifying needs only public keys, so it runs in JavaScript on both.
+
+### What is signed
+
+The client builds the exact string it signs, in a fixed order:
+
+```json
+["shtoot/1", "<sender email>", "<space, normalized>", "<text>", "<mediaId or empty>", <client ms>, "<nonce>"]
+```
+
+- `text` is what goes to ozen: the plain text, or the E2E envelope in 1:1.
+- The space is signed in ozen's normalized form (sorted, deduplicated, as in
+  `shtoot-add-contact.js`), so a signed shtoot can't be moved to another space.
+- The client time and a random nonce make each signature unique. ozen's ID and
+  timestamp are chosen by the server, so they aren't signed. A copy of a signed
+  shtoot replayed in the same space has the same nonce, and clients show it once.
+
+### Where the signature travels
+
+A new optional field, `sig`, on `createShtoot` and `Shtoot`:
+
+```json
+{ "v": 1, "at": 1767000000000, "n": "<16 random bytes, base64>", "s": "<RSA-PSS signature, base64>" }
+```
+
+ozen passes it through unchecked into the `shtoot-said` event, as it does
+`mediaId`. Old clients ignore it.
+
+### Remembering keys
+
+- Each client keeps, per signed-in user, the public key it first saw for each
+  contact (trust on first use), in IndexedDB next to its own key.
+- **Verifying a shtoot** uses the remembered key. If ozen now returns a different
+  key, the client keeps the remembered one until the user accepts the change.
+- **Encrypting** in 1:1 uses the remembered key too. If `/key/:email` returns a
+  different key, sending is blocked with a warning ("<contact>'s key changed")
+  until the user accepts the new key. This closes the silent key swap for anyone you've talked
+  to before.
+- A key change has an honest cause too: the contact reset their key ("This is my
+  first device" again). The warning says so and suggests comparing codes.
+
+### What the user sees
+
+| Shtoot | Shown as |
+|---|---|
+| Valid signature from the remembered key | As today |
+| No signature (all messages from before this change) | As today, no mark |
+| Signature doesn't verify, or the key isn't the remembered one | The text, then a red warning at its end: "Couldn't verify who sent this" |
+
+The ⚠️ for unencrypted messages in 1:1 stays.
+
+### Verification code
+
+The 1:1 profile shows a code made from both public keys:
+`SHA-256(sorted [my key, their key])`, shown as 12 groups of 5 digits. The two
+people compare it in person or on a call. Matching codes mean no insider swapped a
+key, including at first contact, which remembering keys alone can't catch.
+
+## What this doesn't cover
+
+- **Insiders who change the web client's code** (GitHub Pages) can still steal
+  keys. The Android app is delivered signed by Play.
+- **Notifications on Android** aren't verified: the FCM service shows what it
+  decrypts. It could verify later (step 7), once it can rebuild the signed string
+  and has the remembered keys.
+- **Old messages** stay unsigned.
+- **Deniability**: a signature proves authorship to anyone, not only to the
+  recipient.
+- **Weak key export** (6-digit PIN, `Math.random`): a leaked blob gives both
+  decryption and signing. A separate fix (see the end).
+- Forward secrecy and the rest of `SIGNAL.md` are unchanged. When we move to a
+  new scheme, the RSA key signs the new identity key, so remembered keys carry
+  over without new warnings.
+
+## Steps
+
+1. **ozen**: `sig: String` on `Shtoot` and `createShtoot`, passed through to the
+   event. Deploy first; nothing else changes. Code done 2026-12-26, not yet
+   deployed.
+2. **Signing**:
+   - web `crypto.js`: `signShtoot(stored, fields)` (RSA-PSS key imported from
+     `pkcs8` once);
+   - Android: `ShtootCrypto.sign`, and `native-crypto.js` to match;
+   - `shtoot-peh.js` sends `sig` with every shtoot, in every space.
+3. **Verifying**: fetch and remember each sender's key, verify on arrival, the
+   marks above, drop replayed nonces.
+4. **Encrypting to the remembered key**, the key-change warning and accepting a
+   change.
+5. **Verification code** in the 1:1 profile.
+6. **Non-extractable keys**: if the stored key can't be exported, offer to make a
+   new key (the export flow already does this), since that user can't sign.
+7. Later: the FCM service verifies before notifying.
+
+A separate small fix, worth doing with step 2: the export PIN from
+`crypto.getRandomValues`, and longer than 6 digits.
+
+## Decisions
+
+- Unsigned messages: no mark.
+- Bad signatures: the text stays, with a red warning at its end.
+- Key change: sending is blocked until the user accepts the new key.
