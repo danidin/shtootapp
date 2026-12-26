@@ -94,12 +94,9 @@ export async function createNewKey(userID, baseApiUrl) {
   return s;
 }
 
-export async function encryptForSpace(text, senderEmail, recipientEmail, storedKeys, baseApiUrl) {
-  const apiBase = apiBaseFrom(baseApiUrl);
-  const res = await fetch(`${apiBase}/key/${encodeURIComponent(recipientEmail)}`);
-  const { publicKey: recipientB64 } = await res.json();
-  if (!recipientB64) throw new Error(`No public key found for ${recipientEmail}`);
-
+// recipientB64 is the key this device accepted for the recipient (see IDENTITY.md),
+// not simply the one ozen has now.
+export async function encryptForSpace(text, senderEmail, recipientB64, storedKeys) {
   const { envelope } = await ShtootCrypto.encryptForRecipients({
     userID: senderEmail,
     plaintext: text,

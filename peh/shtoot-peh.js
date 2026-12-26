@@ -59,6 +59,17 @@ class ShtootPeh extends HTMLElement {
         .error { color: red; font-size: 0.9em; }
         .warn { color: red; font-size: 0.85em; margin-left: 4px; }
         .sigwarn { color: red; font-size: 0.85em; margin-inline-start: 6px; }
+        .keychange .change {
+          margin: 6px 0;
+          padding: 8px 10px;
+          border: 1px solid #e03131;
+          border-radius: 6px;
+          background: light-dark(#fff5f5, #2c1414);
+          font-family: sans-serif;
+          font-size: 13px;
+        }
+        .keychange p { margin: 0 0 6px; }
+        .keychange button { margin: 0; width: auto; padding: 4px 10px; }
         /* The compose box looks like one textarea and holds the photo preview, the text
            and the attach button. It takes the direction of what is typed, so the button
            sits at the end of the text: right for English, left for Hebrew. */
@@ -160,6 +171,7 @@ class ShtootPeh extends HTMLElement {
       </style>
       <div class="shtoots"></div>
       <div class="loading" hidden>Loading messages…</div>
+      <div class="keychange" hidden></div>
       <div class="composer">
         <div class="preview" hidden>
           <img alt="Photo to send">
@@ -215,11 +227,14 @@ class ShtootPeh extends HTMLElement {
       // History was left encrypted until the space was known: decrypt this space's.
       this.shtoots.filter(s => s._deferred && this._inSpace(s)).forEach(s => this._prepare(s));
       this._scheduleRender();
+      this._checkKeyChanges();
     });
     this.textarea = this.shadowRoot.querySelector('textarea');
     this.listEl = this.shadowRoot.querySelector('.shtoots');
     this.loadingEl = this.shadowRoot.querySelector('.loading');
     this.errorEl = this.shadowRoot.querySelector('.error');
+    this.keyChangeEl = this.shadowRoot.querySelector('.keychange');
+    if (!this.waitingForSpace) this._checkKeyChanges();
     this.sendBtn = this.shadowRoot.querySelector('.send');
     this.sendBtn.onclick = () => this._createShtoot();
     this.attachment = null;
@@ -614,10 +629,16 @@ class ShtootPeh extends HTMLElement {
   // Marks a shtoot whose signature doesn't match the sender's accepted keys (_sigBad),
   // and a second copy of a signed shtoot (_replay), which isn't shown. See IDENTITY.md.
   async _checkSignature(s) {
+    s._wireText ??= s.text; // kept for checking again after a key is accepted
     const keys = await this._acceptedKeys(s.userID);
     if (!keys.length) return; // nothing to check against yet
-    const { status, n } = await checkShtoot(s, keys);
+    const { status, n } = await checkShtoot({ ...s, text: s._wireText }, keys);
     s._sigBad = status === 'bad';
+    // Maybe their key changed: offer the new one now, not on the next visit.
+    if (s._sigBad && s.userID !== this.userID && this._inSpace(s)) {
+      clearTimeout(this._keyCheckTimer);
+      this._keyCheckTimer = setTimeout(() => this._checkKeyChanges(), 300);
+    }
     if (status !== 'valid') return;
     // The same history comes again after a reconnect, with the same IDs.
     this._seenNonces ??= new Map();
@@ -635,15 +656,64 @@ class ShtootPeh extends HTMLElement {
       if (mine) rememberKey(this.userID, email, mine.publicKeyB64);
     } else if (!knownKeys(this.userID, email).length) {
       this._serverKeys ??= new Map();
-      if (!this._serverKeys.has(email)) {
-        const apiBase = this.apiUrl.replace('/graphql', '');
-        this._serverKeys.set(email, fetch(`${apiBase}/key/${encodeURIComponent(email)}`)
-          .then(r => r.ok ? r.json() : {}).then(j => j.publicKey || null).catch(() => null));
-      }
+      if (!this._serverKeys.has(email)) this._serverKeys.set(email, this._fetchKey(email));
       const key = await this._serverKeys.get(email);
       if (key) rememberKey(this.userID, email, key);
     }
     return knownKeys(this.userID, email);
+  }
+
+  // The key ozen has for someone now, or null.
+  _fetchKey(email) {
+    const apiBase = this.apiUrl.replace('/graphql', '');
+    return fetch(`${apiBase}/key/${encodeURIComponent(email)}`)
+      .then(r => r.ok ? r.json() : {}).then(j => j.publicKey || null).catch(() => null);
+  }
+
+  // Whether ozen's key for someone isn't the latest this device accepted. Someone seen
+  // for the first time is accepted as they are.
+  _keyChanged(email, key) {
+    const known = knownKeys(this.userID, email);
+    if (!known.length) {
+      rememberKey(this.userID, email, key);
+      return false;
+    }
+    return known[known.length - 1] !== key;
+  }
+
+  // Shows a box for each member of this space whose key changed, with a button to
+  // accept the new one. In 1:1, sending waits for it (see IDENTITY.md).
+  async _checkKeyChanges() {
+    const space = this.space;
+    const members = (space || '').split(',').filter(e => e && e !== this.userID);
+    const changed = [];
+    for (const email of members) {
+      const key = await this._fetchKey(email);
+      if (key && this._keyChanged(email, key)) changed.push({ email, key });
+    }
+    if (space !== this.space) return; // switched away meanwhile
+    this.keyChangeEl.innerHTML = changed.map(({ email }, i) => `
+      <div class="change">
+        <p><b>${this._escapeHtml(email)}</b>'s key changed. They may have set up Shtoot again,
+        or someone may be trying to read or fake their messages. Check with them before
+        accepting.</p>
+        <button data-i="${i}">Accept new key</button>
+      </div>`).join('');
+    this.keyChangeEl.hidden = !changed.length;
+    this.keyChangeEl.querySelectorAll('button').forEach(btn => {
+      btn.onclick = () => this._acceptKey(changed[btn.dataset.i]);
+    });
+  }
+
+  async _acceptKey({ email, key }) {
+    rememberKey(this.userID, email, key);
+    // Their shtoots signed with the new key are valid now.
+    for (const s of this.shtoots.filter(s => s.userID === email && s._wireText !== undefined)) {
+      await this._checkSignature(s);
+    }
+    this._scheduleRender();
+    this.errorEl.textContent = '';
+    await this._checkKeyChanges();
   }
 
   async _decryptIfE2E(shtoot) {
@@ -715,8 +785,19 @@ class ShtootPeh extends HTMLElement {
         this._mediaUrls.set(mediaId, attachment.blob.then(blob => URL.createObjectURL(blob)));
       }
       if (keys) {
-        const recipientEmail = this._getRecipientEmail(this.space) || this.userID;
-        text = await encryptForSpace(text, this.userID, recipientEmail, keys, this.apiUrl);
+        // Encrypted to the key this device accepted for them: if ozen now has another,
+        // the user accepts it first (see IDENTITY.md). Notes to yourself use your own.
+        const recipientEmail = this._getRecipientEmail(this.space);
+        let recipientKey = keys.publicKeyB64;
+        if (recipientEmail) {
+          recipientKey = await this._fetchKey(recipientEmail);
+          if (!recipientKey) throw new Error(`No public key found for ${recipientEmail}`);
+          if (this._keyChanged(recipientEmail, recipientKey)) {
+            this._checkKeyChanges();
+            throw new Error(`${recipientEmail}'s key changed. Accept it above to send.`);
+          }
+        }
+        text = await encryptForSpace(text, this.userID, recipientKey, keys);
       }
       const space = this.space || '';
       const sig = myKeys ? await signShtoot(myKeys, { from: this.userID, space, text, mediaId }) : null;

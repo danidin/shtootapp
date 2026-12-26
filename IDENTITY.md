@@ -60,15 +60,22 @@ ozen passes it through unchecked into the `shtoot-said` event, as it does
 ### Remembering keys
 
 - Each client keeps, per signed-in user, the public key it first saw for each
-  contact (trust on first use), in IndexedDB next to its own key.
-- **Verifying a shtoot** uses the remembered key. If ozen now returns a different
-  key, the client keeps the remembered one until the user accepts the change.
-- **Encrypting** in 1:1 uses the remembered key too. If `/key/:email` returns a
-  different key, sending is blocked with a warning ("<contact>'s key changed")
-  until the user accepts the new key. This closes the silent key swap for anyone you've talked
-  to before.
+  contact (trust on first use), and any it accepted later, the latest last
+  (`known-keys:<email>` in localStorage; public keys only). Its own key is always
+  accepted.
+- **Verifying a shtoot** uses any accepted key, so older shtoots stay valid after
+  a change. If ozen now returns a different key, the client keeps the accepted
+  ones until the user accepts the change.
+- **Encrypting** in 1:1 uses the latest accepted key. If `/key/:email` returns a
+  different key, sending is blocked ("<contact>'s key changed. Accept it above to
+  send.") until the user accepts the new key. This closes the silent key swap for
+  anyone you've talked to before. Notes to yourself use your own key, with no
+  lookup.
+- A box above the compose box shows each member of the space whose key changed,
+  with an "Accept new key" button. It appears on entering the space, and as soon as
+  a shtoot from them fails its check.
 - A key change has an honest cause too: the contact reset their key ("This is my
-  first device" again). The warning says so and suggests comparing codes.
+  first device" again). The box says so and asks to check with them.
 
 ### What the user sees
 
@@ -119,7 +126,7 @@ key, including at first contact, which remembering keys alone can't catch.
    marks above, drop replayed nonces.
    Code done 2026-12-26, not yet released.
 4. **Encrypting to the remembered key**, the key-change warning and accepting a
-   change.
+   change. Code done 2026-12-26, not yet released.
 5. **Verification code** in the 1:1 profile.
 6. **Non-extractable keys**: if the stored key can't be exported, offer to make a
    new key (the export flow already does this), since that user can't sign.

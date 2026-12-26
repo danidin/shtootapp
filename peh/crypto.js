@@ -112,13 +112,9 @@ async function rsaEncrypt(publicKey, data) {
   return arrayBufferToBase64(await crypto.subtle.encrypt({ name: 'RSA-OAEP' }, publicKey, data));
 }
 
-export async function encryptForSpace(text, senderEmail, recipientEmail, storedKeys, baseApiUrl) {
-  const apiBase = baseApiUrl.replace('/graphql', '');
-
-  const res = await fetch(`${apiBase}/key/${encodeURIComponent(recipientEmail)}`);
-  const { publicKey: recipientB64 } = await res.json();
-  if (!recipientB64) throw new Error(`No public key found for ${recipientEmail}`);
-
+// recipientB64 is the key this device accepted for the recipient (see IDENTITY.md),
+// not simply the one ozen has now.
+export async function encryptForSpace(text, senderEmail, recipientB64, storedKeys) {
   const recipientPubKey = await importPublicKey(recipientB64);
   const senderPubKey = await importPublicKey(storedKeys.publicKeyB64);
 

@@ -49,8 +49,8 @@ export async function checkShtoot(shtoot, keys) {
 }
 
 // The keys this device has accepted for each sender, per signed-in user: the first one
-// seen, and any the user accepted later. Earlier keys are kept, so older shtoots stay
-// valid after a key change.
+// seen, and any the user accepted later, the latest last. Earlier keys are kept, so
+// older shtoots stay valid after a key change.
 const knownKeysItem = (me) => 'known-keys:' + me;
 
 function allKnownKeys(me) {
@@ -62,8 +62,8 @@ export const knownKeys = (me, email) => allKnownKeys(me)[email] || [];
 export function rememberKey(me, email, publicKeyB64) {
   const all = allKnownKeys(me);
   const keys = all[email] || [];
-  if (keys.includes(publicKeyB64)) return;
-  all[email] = [...keys, publicKeyB64];
+  if (keys[keys.length - 1] === publicKeyB64) return;
+  all[email] = [...keys.filter(k => k !== publicKeyB64), publicKeyB64];
   localStorage.setItem(knownKeysItem(me), JSON.stringify(all));
 }
 
