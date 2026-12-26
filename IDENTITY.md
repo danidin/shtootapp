@@ -117,6 +117,7 @@ key, including at first contact, which remembering keys alone can't catch.
    Code done 2026-12-26, not yet released.
 3. **Verifying**: fetch and remember each sender's key, verify on arrival, the
    marks above, drop replayed nonces.
+   Code done 2026-12-26, not yet released.
 4. **Encrypting to the remembered key**, the key-change warning and accepting a
    change.
 5. **Verification code** in the 1:1 profile.

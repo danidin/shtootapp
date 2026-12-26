@@ -19,9 +19,52 @@ export const normalizeSpace = (space) =>
 export const signedText = ({ from, space, text, mediaId, at, n }) =>
   JSON.stringify(['shtoot/1', from, normalizeSpace(space), text, mediaId || '', at, n]);
 
+// Each public key is imported once: history checks the same few keys many times.
+const verifyKeys = new Map();
+
 export async function verifySignature(publicKeyB64, data, signatureB64) {
-  const key = await crypto.subtle.importKey('spki', fromBase64(publicKeyB64), PSS_KEY, false, ['verify']);
-  return crypto.subtle.verify(PSS, key, fromBase64(signatureB64), new TextEncoder().encode(data));
+  if (!verifyKeys.has(publicKeyB64)) {
+    verifyKeys.set(publicKeyB64, crypto.subtle.importKey('spki', fromBase64(publicKeyB64), PSS_KEY, false, ['verify']));
+  }
+  return crypto.subtle.verify(PSS, await verifyKeys.get(publicKeyB64), fromBase64(signatureB64), new TextEncoder().encode(data));
+}
+
+// Checks a shtoot as ozen delivered it (its text still encrypted, in 1:1) against the
+// sender's accepted keys. Returns { status: 'valid', n }, { status: 'bad' } or
+// { status: 'unsigned' }. A version this code doesn't know counts as unsigned:
+// leaving the signature off would get the same result.
+export async function checkShtoot(shtoot, keys) {
+  if (!shtoot.sig) return { status: 'unsigned' };
+  let sig;
+  try { sig = JSON.parse(shtoot.sig); } catch (_) { return { status: 'bad' }; }
+  if (sig?.v !== 1) return { status: sig && 'v' in sig ? 'unsigned' : 'bad' };
+  if (typeof sig.s !== 'string' || typeof sig.n !== 'string' || typeof sig.at !== 'number') return { status: 'bad' };
+  const data = signedText({ from: shtoot.userID, space: shtoot.space, text: shtoot.text, mediaId: shtoot.media?.id, at: sig.at, n: sig.n });
+  for (const key of keys) {
+    try {
+      if (await verifySignature(key, data, sig.s)) return { status: 'valid', n: sig.n };
+    } catch (_) {}
+  }
+  return { status: 'bad' };
+}
+
+// The keys this device has accepted for each sender, per signed-in user: the first one
+// seen, and any the user accepted later. Earlier keys are kept, so older shtoots stay
+// valid after a key change.
+const knownKeysItem = (me) => 'known-keys:' + me;
+
+function allKnownKeys(me) {
+  try { return JSON.parse(localStorage.getItem(knownKeysItem(me))) || {}; } catch (_) { return {}; }
+}
+
+export const knownKeys = (me, email) => allKnownKeys(me)[email] || [];
+
+export function rememberKey(me, email, publicKeyB64) {
+  const all = allKnownKeys(me);
+  const keys = all[email] || [];
+  if (keys.includes(publicKeyB64)) return;
+  all[email] = [...keys, publicKeyB64];
+  localStorage.setItem(knownKeysItem(me), JSON.stringify(all));
 }
 
 // Returns the shtoot's `sig` field, or null if this device can't sign. `sign` turns

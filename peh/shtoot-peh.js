@@ -3,6 +3,10 @@ import { gql } from './gql.js';
 import { GRAPHQL_URL, GRAPHQL_WS_URL, MEDIA_URL } from './config.js';
 import { emojiFor, ready as emojiReady } from './emoji.js';
 import { encryptFile, decryptFile } from './media-crypto.js';
+import { checkShtoot, knownKeys, rememberKey } from './identity.js';
+
+// Shown at the end of a shtoot whose signature doesn't match the sender's key.
+const SIG_WARNING = "Couldn't verify who sent this";
 
 class ShtootPeh extends HTMLElement {
   constructor() {
@@ -54,6 +58,7 @@ class ShtootPeh extends HTMLElement {
         .loading { color: #888; font-size: 0.9em; padding: 4px 6px; }
         .error { color: red; font-size: 0.9em; }
         .warn { color: red; font-size: 0.85em; margin-left: 4px; }
+        .sigwarn { color: red; font-size: 0.85em; margin-inline-start: 6px; }
         /* The compose box looks like one textarea and holds the photo preview, the text
            and the attach button. It takes the direction of what is typed, so the button
            sits at the end of the text: right for English, left for Hebrew. */
@@ -306,9 +311,11 @@ class ShtootPeh extends HTMLElement {
   }
 
   _notify(shtoot) {
+    if (shtoot._replay) return;
     if ('Notification' in window && Notification.permission === 'granted' && shtoot.userID !== this.userID && shtoot.timestamp > this.connectedAt) {
+      const body = shtoot.text || (shtoot.media ? '📷 Photo' : '');
       const options = {
-        body: shtoot.text || (shtoot.media ? '📷 Photo' : ''),
+        body: shtoot._sigBad ? `${body}\n⚠️ ${SIG_WARNING}` : body,
         tag: shtoot.ID
       };
       if (this.swRegistration) {
@@ -364,7 +371,7 @@ class ShtootPeh extends HTMLElement {
   _renderShtoots() {
     this.loadingEl.hidden = this.connected && !this.waitingForSpace && !this.shtoots.some(s => s._pending);
     if (this.waitingForSpace) return;
-    const filtered = this.shtoots.filter(s => this._inSpace(s) && !s._pending && !s._deferred);
+    const filtered = this.shtoots.filter(s => this._inSpace(s) && !s._pending && !s._deferred && !s._replay);
     const oneToOne = this._is1to1Space(this.space);
     this.listEl.innerHTML = filtered.map(s => {
       const mine = s.userID === this.userID;
@@ -376,6 +383,7 @@ class ShtootPeh extends HTMLElement {
       if (!s._encrypted && oneToOne) {
         displayText += '<span class="warn">⚠️</span>';
       }
+      if (s._sigBad) displayText += `<span class="sigwarn">${SIG_WARNING}</span>`;
       const photo = s.media ? `<div class="photo" data-media="${this._escapeHtml(s.media.id)}"></div>` : '';
       return `<div class="shtoot${mine ? ' mine' : ''}">
         ${displayText ? `<div dir="auto">${displayText}</div>` : ''}
@@ -541,7 +549,7 @@ class ShtootPeh extends HTMLElement {
             id: '1',
             type: 'subscribe',
             payload: {
-              query: `subscription { shtootAdded { ID userID text timestamp space media { id } } }`
+              query: `subscription { shtootAdded { ID userID text timestamp space media { id } sig } }`
             }
           }));
           this.subscribed = true;
@@ -592,6 +600,8 @@ class ShtootPeh extends HTMLElement {
     s._pending = true;
     this._scheduleRender();
     try {
+      // Checked first: the signature covers the text as ozen has it, encrypted in 1:1.
+      await this._checkSignature(s);
       await this._decryptIfE2E(s);
     } catch (_) {
       // Shown as it is rather than hidden behind the loader forever.
@@ -599,6 +609,41 @@ class ShtootPeh extends HTMLElement {
       s._pending = false;
       this._scheduleRender();
     }
+  }
+
+  // Marks a shtoot whose signature doesn't match the sender's accepted keys (_sigBad),
+  // and a second copy of a signed shtoot (_replay), which isn't shown. See IDENTITY.md.
+  async _checkSignature(s) {
+    const keys = await this._acceptedKeys(s.userID);
+    if (!keys.length) return; // nothing to check against yet
+    const { status, n } = await checkShtoot(s, keys);
+    s._sigBad = status === 'bad';
+    if (status !== 'valid') return;
+    // The same history comes again after a reconnect, with the same IDs.
+    this._seenNonces ??= new Map();
+    const id = `${s.userID} ${n}`;
+    if (this._seenNonces.has(id) && this._seenNonces.get(id) !== s.ID) s._replay = true;
+    else this._seenNonces.set(id, s.ID);
+  }
+
+  // The keys a sender's signatures are checked against: those this device has
+  // accepted for them. The first time, that's the key ozen has for them now; for
+  // ourselves, our own key.
+  async _acceptedKeys(email) {
+    if (email === this.userID) {
+      const mine = this.cryptoKeys || await (this._storedKeys ??= getStoredKeys(this.userID));
+      if (mine) rememberKey(this.userID, email, mine.publicKeyB64);
+    } else if (!knownKeys(this.userID, email).length) {
+      this._serverKeys ??= new Map();
+      if (!this._serverKeys.has(email)) {
+        const apiBase = this.apiUrl.replace('/graphql', '');
+        this._serverKeys.set(email, fetch(`${apiBase}/key/${encodeURIComponent(email)}`)
+          .then(r => r.ok ? r.json() : {}).then(j => j.publicKey || null).catch(() => null));
+      }
+      const key = await this._serverKeys.get(email);
+      if (key) rememberKey(this.userID, email, key);
+    }
+    return knownKeys(this.userID, email);
   }
 
   async _decryptIfE2E(shtoot) {
