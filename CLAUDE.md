@@ -80,7 +80,7 @@ RSA-OAEP 2048-bit can only encrypt ~190 bytes directly. For messages of any leng
 | `/ozen/index.ts`, `partzoof-producer.ts`, `partzoof-consumer.ts` | The same endpoints, kept for apps from before kis until `FORWARD.md` step 7 |
 | `/peh/crypto.js` | Web Crypto helpers — `initKeys`, `createNewKey`, `exportKeyBundle`, `importKeyBundle`. Keys are scoped per user via `keyId(userID)` = `'keypair-' + userID` |
 | `/peh/envelope.js` | Version 2 envelopes: `encryptForDevices`, `keyIdOf` (see `FORWARD.md`) |
-| `/peh/history.js` | The local history store: decrypted shtoots by envelope hash, encrypted at rest (see `FORWARD.md`) |
+| `/peh/history.js` | The local history store: decrypted shtoots by envelope hash, and the list of shtoots for incremental sync, encrypted at rest (see `FORWARD.md`, `SYNC.md`) |
 | `/peh/identity.js` | Signing shtoots with the same RSA key (RSA-PSS), checking signatures, the export code (see `IDENTITY.md`) |
 | `/peh/shtoot-peh.js` | Key setup overlay on first load, encrypt on send, decrypt on receive |
 | `/peh/shtoot-user.js` | Export key / Import key UI in profile sidebar |

@@ -1,15 +1,11 @@
-import { GRAPHQL_WS_URL } from './config.js';
-
 class ShtootSpaceSelector extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: 'open' });
+    // shtoot-peh's list, which it announces with 'shtoot-list' events (see SYNC.md).
     this.shtoots = [];
     this.jwt = localStorage.getItem('jwt');
     this.userID = this.decodeJwtResponse(this.jwt).email;
-    this.wsUrl = GRAPHQL_WS_URL;
-    this.ws = null;
-    this.subscribed = false;
     this.shadowRoot.innerHTML = `
       <style>
         :host { display: block; }
@@ -25,11 +21,22 @@ class ShtootSpaceSelector extends HTMLElement {
   connectedCallback() {
     this.listEl = this.shadowRoot.querySelector('.space-list');
     this._renderSpaces();
-    this._connectWs();
+    this._onList = (e) => {
+      this.shtoots = e.detail.shtoots;
+      this._renderSpaces();
+      // The device's saved list is enough to pick the space at once; a first load
+      // waits for history to arrive from ozen.
+      if (e.detail.local && this.shtoots.length) this._decideDefaultSpace();
+      else this._scheduleDefaultSpace();
+    };
+    window.addEventListener('shtoot-list', this._onList);
+    // In case shtoot-peh announced its saved list before this was ready.
+    const peh = document.querySelector('shtoot-peh');
+    if (peh?._listLoaded) this._onList({ detail: { shtoots: peh.shtoots, local: true } });
   }
 
   disconnectedCallback() {
-    if (this.ws) this.ws.close();
+    window.removeEventListener('shtoot-list', this._onList);
   }
 
   decodeJwtResponse(token) {
@@ -97,69 +104,34 @@ class ShtootSpaceSelector extends HTMLElement {
     });
   }
 
-  // With no ?space in the URL, pick the space once history has arrived (no end
-  // marker: taken as done after a quiet half second): the last in the list, or
-  // Public if there is none. Decided once per page load; shtoot-peh shows
-  // nothing until the 'shtoot-space' event.
+  // With no ?space in the URL, pick the space: the last in the list, or Public if
+  // there is none. On a first load, once history has arrived from ozen (no end
+  // marker: taken as done after a quiet half second). Decided once per page load;
+  // shtoot-peh shows nothing until the 'shtoot-space' event.
   _scheduleDefaultSpace() {
     if (this.spaceDecided || new URLSearchParams(window.location.search).has('space')) return;
     clearTimeout(this.defaultSpaceTimer);
-    this.defaultSpaceTimer = setTimeout(() => {
-      this.spaceDecided = true;
-      const spaces = this._getSpaces();
-      if (spaces.length) {
-        const params = new URLSearchParams(window.location.search);
-        params.set('space', spaces[spaces.length - 1]);
-        history.replaceState(null, '', '?' + params.toString());
-        this._renderSpaces();
-      }
-      window.dispatchEvent(new CustomEvent('shtoot-space'));
-    }, 500);
+    this.defaultSpaceTimer = setTimeout(() => this._decideDefaultSpace(), 500);
+  }
+
+  _decideDefaultSpace() {
+    clearTimeout(this.defaultSpaceTimer);
+    if (this.spaceDecided || new URLSearchParams(window.location.search).has('space')) return;
+    this.spaceDecided = true;
+    const spaces = this._getSpaces();
+    if (spaces.length) {
+      const params = new URLSearchParams(window.location.search);
+      params.set('space', spaces[spaces.length - 1]);
+      history.replaceState(null, '', '?' + params.toString());
+      this._renderSpaces();
+    }
+    window.dispatchEvent(new CustomEvent('shtoot-space'));
   }
 
   _escapeHtml(str) {
     return String(str).replace(/[&<>"']/g, s => (
       { '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[s] || s
     ));
-  }
-
-  _connectWs() {
-    this.ws = new WebSocket(this.wsUrl, 'graphql-transport-ws');
-    this.ws.onopen = () => {
-      this.ws.send(JSON.stringify({
-        type: 'connection_init',
-        payload: { Authorization: `Bearer ${this.jwt}` }
-      }));
-    };
-    this.ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data);
-        if (msg.type === 'connection_ack' && !this.subscribed) {
-          this.ws.send(JSON.stringify({
-            id: '1',
-            type: 'subscribe',
-            payload: {
-              query: `subscription { shtootAdded { ID userID text timestamp space } }`
-            }
-          }));
-          this.subscribed = true;
-          this._scheduleDefaultSpace();
-        }
-        if (msg.type === 'next' && msg.id === '1' && msg.payload && msg.payload.data && msg.payload.data.shtootAdded) {
-          this.shtoots.push(msg.payload.data.shtootAdded);
-          // At most one render per frame: history arrives as hundreds of messages.
-          if (!this.renderQueued) {
-            this.renderQueued = true;
-            requestAnimationFrame(() => { this.renderQueued = false; this._renderSpaces(); });
-          }
-          this._scheduleDefaultSpace();
-        }
-      } catch (e) {
-        console.error('ShtootSpaceSelector WS error:', e);
-      }
-    };
-    this.ws.onerror = (e) => console.error('WebSocket error', e);
-    this.ws.onclose = (e) => console.log('WebSocket closed', e.code);
   }
 }
 

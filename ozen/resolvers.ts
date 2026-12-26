@@ -82,9 +82,17 @@ export const resolvers = {
   },
   Subscription: {
     shtootAdded: {
-      subscribe: async function* (_: any, __: any, context: { user?: { email: string } }) {
+      subscribe: async function* (_: any, { after }: { after?: string | null }, context: { user?: { email: string } }) {
         const user = context.user;
-        const queue: Shtoot[] = shtoots.filter(s => canSee(s.space, user?.email));
+        // Only what came after `after` (shtoots are kept in Partzoof order), for a
+        // client that keeps the rest (see SYNC.md). An ID that isn't here replays all.
+        let from = 0;
+        if (after) {
+          for (let i = shtoots.length - 1; i >= 0; i--) {
+            if (shtoots[i].ID === after) { from = i + 1; break; }
+          }
+        }
+        const queue: Shtoot[] = shtoots.slice(from).filter(s => canSee(s.space, user?.email));
 
         const handler = (shtoot: Shtoot) => {
           if (canSee(shtoot.space, user?.email)) {

@@ -4,7 +4,7 @@ import { GRAPHQL_URL, GRAPHQL_WS_URL, MEDIA_URL, KEYS_URL } from './config.js';
 import { emojiFor, ready as emojiReady } from './emoji.js';
 import { encryptFile, decryptFile } from './media-crypto.js';
 import { encryptForDevices, keyIdOf } from './envelope.js';
-import { openHistory } from './history.js';
+import { openHistory, listed } from './history.js';
 import { checkShtoot, fetchKey, knownKeys, rememberKey, verificationCode, fetchDeviceKeys, checkDeviceKeys, DEVICE_KEY_ROTATION, DEVICE_KEY_GRACE } from './identity.js';
 
 // Shown at the end of a shtoot whose signature doesn't match the sender's key.
@@ -32,7 +32,17 @@ class ShtootPeh extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: 'open' });
+    // Every shtoot the user can see, in Partzoof order: saved on the device and
+    // continued from ozen (see SYNC.md). Never cleared: a reconnect carries on.
     this.shtoots = [];
+    this._ids = new Set();
+    this._listed = []; // the same shtoots as ozen sent them, as the device saves them
+    // Each sender's first validly signed shtoot (see _findFirstSigned), and how far
+    // the search got.
+    this._firstSigned = new Map();
+    this._scanFrom = new Map();
+    this._senderScans = new Map();
+    this._backfill = [];
     this.jwt = localStorage.getItem('jwt');
     this.userID = this.decodeJwtResponse(this.jwt).email;
     this.space = this._getSpaceFromRoute();
@@ -304,7 +314,7 @@ class ShtootPeh extends HTMLElement {
     };
     this._registerServiceWorker();
     this._requestNotificationPermission();
-    this._connectWs();
+    this._loadList().catch(() => {}).finally(() => this._connectWs());
     this._visibilityHandler = () => {
       if (document.visibilityState === 'visible'
           && (!this.ws || this.ws.readyState === WebSocket.CLOSED || this.ws.readyState === WebSocket.CLOSING)) {
@@ -416,7 +426,12 @@ class ShtootPeh extends HTMLElement {
   }
 
   _renderShtoots() {
-    this.loadingEl.hidden = this.connected && !this.waitingForSpace && !this.shtoots.some(s => s._pending);
+    // "Loading messages…" while the open space is still being prepared; with shtoots
+    // saved on the device, a connection being set up only says "Connecting…".
+    const preparing = this.waitingForSpace || this.shtoots.some(s => s._pending) ||
+      (!this.connected && !(this._listLoaded && this.shtoots.length));
+    this.loadingEl.textContent = preparing ? 'Loading messages…' : 'Connecting…';
+    this.loadingEl.hidden = !preparing && this.connected;
     if (this.waitingForSpace) return;
     const filtered = this.shtoots.filter(s => this._inSpace(s) && !s._pending && !s._deferred && !s._replay);
     const oneToOne = this._is1to1Space(this.space);
@@ -575,16 +590,7 @@ class ShtootPeh extends HTMLElement {
     }
     this.connected = false;
     this.subscribed = false;
-    // Subscription replays the full backlog on every (re)connect (see
-    // ozen/resolvers.ts shtootAdded.subscribe), so clear and let it rebuild.
-    this.shtoots = [];
-    // Each sender's first validly signed shtoot (see _findFirstSigned), and how far
-    // the search got: rebuilt with the list.
-    this._firstSigned = new Map();
-    this._scanFrom = new Map();
-    this._senderScans = new Map();
-    this._backfill = [];
-    this._renderShtoots();
+    this._scheduleRender();
     const ws = this.ws = new WebSocket(this.wsUrl, 'graphql-transport-ws');
     this.ws.onopen = () => {
       this._reconnectDelay = 0;
@@ -600,23 +606,23 @@ class ShtootPeh extends HTMLElement {
       try {
         const msg = JSON.parse(event.data);
         if (msg.type === 'connection_ack' && !this.subscribed) {
+          // Only what came after the last shtoot this device has (see SYNC.md).
           this.ws.send(JSON.stringify({
             id: '1',
             type: 'subscribe',
             payload: {
-              query: `subscription { shtootAdded { ID userID text timestamp space media { id } sig } }`
+              query: `subscription($after: ID) { shtootAdded(after: $after) { ID userID text timestamp space media { id } sig } }`,
+              variables: { after: this.shtoots.at(-1)?.ID ?? null },
             }
           }));
           this.subscribed = true;
+          this._announceList(false);
         }
         if (msg.type === 'next' && msg.id === '1' && msg.payload && msg.payload.data && msg.payload.data.shtootAdded) {
-          const shtoot = msg.payload.data.shtootAdded;
-          // Push synchronously so array order matches receive order — async
-          // decryption below can finish in a different order than messages arrive.
-          shtoot._seq = this.shtoots.length; // its place in history (Kafka order)
-          shtoot._wireText = shtoot.text; // as signed: decryption replaces text
-          this.shtoots.push(shtoot);
-          this._queueFirstSigned(shtoot.userID);
+          const shtoot = this._add(msg.payload.data.shtootAdded);
+          if (!shtoot) return; // already here
+          this._history?.then(h => h?.saveList(this._listed));
+          this._announceList(false);
           await this._prepare(shtoot);
           this._notify(shtoot);
         }
@@ -972,6 +978,47 @@ class ShtootPeh extends HTMLElement {
       try { await this._open(s._wireText, keys); } catch (_) {}
       await new Promise(r => setTimeout(r, 10));
     }
+  }
+
+  // Adds a shtoot as ozen sent it to the end of the list, unless one with its ID is
+  // already there (the first one stays). Returns it, or null. Pushed synchronously so
+  // the list keeps receive order: preparing can finish in another order.
+  _add(raw) {
+    if (!raw || this._ids.has(raw.ID)) return null;
+    const saved = listed(raw);
+    const s = { ...saved, _seq: this.shtoots.length, _wireText: saved.text }; // _wireText: as signed
+    this._ids.add(raw.ID);
+    this._listed.push(saved);
+    this.shtoots.push(s);
+    this._queueFirstSigned(s.userID);
+    return s;
+  }
+
+  // The shtoots saved on this device, shown before the connection is up; then the
+  // subscription continues from the last one.
+  async _loadList() {
+    const history = await this._historyStore();
+    for (const raw of history?.list || []) {
+      const s = this._add(raw);
+      if (s) this._prepare(s);
+    }
+    this._listLoaded = true;
+    this._announceList(true);
+    this._scheduleRender();
+  }
+
+  // Tells the space selector the list changed (at most once a frame). local: the
+  // device's saved list has just been loaded.
+  _announceList(local) {
+    if (local) this._announceLocal = true;
+    if (this._announceQueued) return;
+    this._announceQueued = true;
+    requestAnimationFrame(() => {
+      this._announceQueued = false;
+      const detail = { shtoots: this.shtoots, local: !!this._announceLocal };
+      this._announceLocal = false;
+      window.dispatchEvent(new CustomEvent('shtoot-list', { detail }));
+    });
   }
 
   _scheduleReconnect() {

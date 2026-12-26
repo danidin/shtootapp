@@ -46,6 +46,7 @@ export const typeDefs = gql`
   }
 
   type Subscription {
-    shtootAdded: Shtoot!
+    # With after, only shtoots that came after the one with that ID (see SYNC.md).
+    shtootAdded(after: ID): Shtoot!
   }
 `;
