@@ -131,12 +131,17 @@ public class ShtootMessagingService extends FirebaseMessagingService {
     }
 
     private static final String PHOTO = "📷 Photo";
+    // An envelope from a newer app: an e2e version this one doesn't know (as in shtoot-peh.js).
+    private static final String OUTDATED = "🔒 Update Shtoot to read this";
 
     private String resolveBody(String targetUser, String payload, boolean hasMedia) {
         if (payload == null || payload.isEmpty()) return hasMedia ? PHOTO : "New message";
-        if (!payload.startsWith("{\"e2e\":1") && !payload.startsWith("{\"e2e\": 1")) {
-            return payload;
+        JSONObject envelope = null;
+        if (payload.startsWith("{")) {
+            try { envelope = new JSONObject(payload); } catch (Exception ignored) {}
         }
+        if (envelope == null || !envelope.has("e2e")) return payload;
+        if (!"1".equals(envelope.opt("e2e").toString())) return OUTDATED;
         if (targetUser == null) return "New encrypted message";
         try {
             CryptoStore store = new CryptoStore(this);
