@@ -141,7 +141,8 @@ public class ShtootMessagingService extends FirebaseMessagingService {
             try { envelope = new JSONObject(payload); } catch (Exception ignored) {}
         }
         if (envelope == null || !envelope.has("e2e")) return payload;
-        if (!"1".equals(envelope.opt("e2e").toString())) return OUTDATED;
+        String version = envelope.opt("e2e").toString();
+        if (!"1".equals(version) && !"2".equals(version)) return OUTDATED;
         if (targetUser == null) return "New encrypted message";
         try {
             CryptoStore store = new CryptoStore(this);

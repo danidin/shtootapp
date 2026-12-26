@@ -1,4 +1,5 @@
 import { PSS, makeSig, signDeviceKeyWith, newExportCode, normalizeExportCode } from './identity.js';
+import { keyIdOf } from './envelope.js';
 
 const DB_NAME = 'shtoot-crypto';
 const STORE_NAME = 'keys';
@@ -247,11 +248,34 @@ export async function importKeyBundle(blob, pin, userID) {
   return stored;
 }
 
-export async function decryptMessage(encryptedJson, privateKey) {
-  const { key, senderKey, iv, ct } = JSON.parse(encryptedJson);
+// This device's key for userID, with its key ID, looked up once.
+const deviceKeys = new Map();
+function deviceKeyFor(userID) {
+  if (!deviceKeys.has(userID)) {
+    const found = openDb().then(db => dbGet(db, deviceKeyId(userID))).then(async rec =>
+      rec && { privateKey: rec.privateKey, id: await keyIdOf(rec.publicKeyB64) });
+    deviceKeys.set(userID, found);
+    // None yet: look again next time, once ensureDeviceKey has made it.
+    found.then(d => { if (!d) deviceKeys.delete(userID); }, () => deviceKeys.delete(userID));
+  }
+  return deviceKeys.get(userID);
+}
+
+// Version 1 opens with the identity key (privateKey); version 2 with this device's
+// key for userID (see FORWARD.md).
+export async function decryptMessage(encryptedJson, privateKey, userID) {
+  const env = JSON.parse(encryptedJson);
+  const { iv, ct } = env;
+  let wraps = [env.key, env.senderKey];
+  if (env.e2e === 2) {
+    const device = userID && await deviceKeyFor(userID);
+    if (!device) throw new Error('No device key');
+    privateKey = device.privateKey;
+    wraps = [env.keys && env.keys[device.id]];
+  }
 
   let rawAes;
-  for (const encKey of [key, senderKey]) {
+  for (const encKey of wraps) {
     if (!encKey) continue;
     try {
       rawAes = await crypto.subtle.decrypt(

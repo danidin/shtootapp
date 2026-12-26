@@ -3,6 +3,7 @@ import { gql } from './gql.js';
 import { GRAPHQL_URL, GRAPHQL_WS_URL, MEDIA_URL, KEYS_URL } from './config.js';
 import { emojiFor, ready as emojiReady } from './emoji.js';
 import { encryptFile, decryptFile } from './media-crypto.js';
+import { encryptForDevices, keyIdOf } from './envelope.js';
 import { checkShtoot, fetchKey, knownKeys, rememberKey, verificationCode, fetchDeviceKeys, checkDeviceKeys, DEVICE_KEY_REFRESH } from './identity.js';
 
 // Shown at the end of a shtoot whose signature doesn't match the sender's key.
@@ -10,6 +11,9 @@ const SIG_WARNING = "Couldn't verify who sent this";
 // Shown in place of an encrypted shtoot this device's key can't open: one sent to an
 // older key, or before this device had one.
 const UNREADABLE = "🔒 Can't be read with this device's key";
+// Shown in place of a version 2 shtoot with no copy of its key for this device's key:
+// sent before this device had one (see FORWARD.md).
+const NOT_FOR_DEVICE = "🔒 Sent before this device was set up";
 // Shown in place of an envelope from a newer app (an e2e version this one doesn't know).
 const OUTDATED = "🔒 Update Shtoot to read this";
 
@@ -301,7 +305,7 @@ class ShtootPeh extends HTMLElement {
     initKeys(this.userID, KEYS_URL).then(keys => {
       if (keys) {
         this.cryptoKeys = keys;
-        this._publishDeviceKey();
+        this._deviceKeyPublished = this._publishDeviceKey();
       } else {
         this._showKeySetup();
       }
@@ -744,7 +748,7 @@ class ShtootPeh extends HTMLElement {
     const keys = this.cryptoKeys;
     if (!keys) return;
     try {
-      const mine = await ensureDeviceKey(this.userID, DEVICE_KEY_REFRESH);
+      const mine = this._myDeviceKey = await ensureDeviceKey(this.userID, DEVICE_KEY_REFRESH);
       const fields = { email: this.userID, device: mine.device, publicKey: mine.publicKeyB64, at: mine.at };
       // Checked against the identity key in use now: after "Generate new key…" the
       // same device key is signed again.
@@ -829,14 +833,14 @@ class ShtootPeh extends HTMLElement {
   }
 
   async _decryptIfE2E(shtoot) {
-    let version;
+    let version, parsed;
     try {
-      const parsed = JSON.parse(shtoot.text);
+      parsed = JSON.parse(shtoot.text);
       if (parsed && typeof parsed === 'object' && 'e2e' in parsed) version = parsed.e2e;
     } catch (_) {}
     if (version === undefined) return;
     // _unreadable holds the placeholder shown instead of the text.
-    if (version !== 1) {
+    if (version !== 1 && version !== 2) {
       shtoot._unreadable = OUTDATED;
       return;
     }
@@ -845,10 +849,16 @@ class ShtootPeh extends HTMLElement {
     const keys = this.cryptoKeys || await (this._storedKeys ??= getStoredKeys(this.userID));
     if (!keys) return;
     try {
-      shtoot.text = await decryptMessage(shtoot.text, keys.privateKey);
+      shtoot.text = await decryptMessage(shtoot.text, keys.privateKey, this.userID);
       shtoot._encrypted = true;
       shtoot._unreadable = '';
     } catch (_) {
+      if (version === 2) {
+        // History is opened before the device key is published, so look it up here.
+        this._myKeyId ??= ensureDeviceKey(this.userID, DEVICE_KEY_REFRESH).then(k => keyIdOf(k.publicKeyB64));
+        const wraps = parsed.keys && typeof parsed.keys === 'object' ? parsed.keys : {};
+        if (!Object.hasOwn(wraps, await this._myKeyId)) shtoot._unreadable = NOT_FOR_DEVICE;
+      }
       return;
     }
     // With a photo, the decrypted text is {t, mk, miv}: the text and the photo's key.
@@ -916,7 +926,7 @@ class ShtootPeh extends HTMLElement {
             throw new Error(`${recipientEmail}'s key changed. Accept it above to send.`);
           }
         }
-        text = await encryptForSpace(text, this.userID, recipientKey, keys);
+        text = await this._encrypt(text, recipientEmail, recipientKey, keys);
       }
       const space = this.space || '';
       const sig = myKeys ? await signShtoot(myKeys, { from: this.userID, space, text, mediaId }) : null;
@@ -936,6 +946,20 @@ class ShtootPeh extends HTMLElement {
     }
   }
 
+  // Version 2, to each device of theirs and of ours (see FORWARD.md). Version 1, to
+  // their identity key, if they have no device key yet (an app from before), or if
+  // this device has none.
+  async _encrypt(text, recipientEmail, recipientKey, keys) {
+    await this._deviceKeyPublished;
+    const thisDevice = this._myDeviceKey?.publicKeyB64;
+    const theirs = recipientEmail ? await this._deviceKeys(recipientEmail) : [];
+    if (thisDevice && (theirs.length || !recipientEmail)) {
+      const ours = await this._deviceKeys(this.userID);
+      return encryptForDevices(text, [...theirs, ...ours].map(d => d.publicKey).concat(thisDevice));
+    }
+    return encryptForSpace(text, this.userID, recipientKey, keys);
+  }
+
   _showKeySetup() {
     this.shadowRoot.getElementById('key-setup').classList.add('open');
   }
@@ -950,7 +974,7 @@ class ShtootPeh extends HTMLElement {
     btn.textContent = 'Creating…';
     try {
       this.cryptoKeys = await createNewKey(this.userID, KEYS_URL);
-      this._publishDeviceKey();
+      this._deviceKeyPublished = this._publishDeviceKey();
       this._hideKeySetup();
     } catch (e) {
       if (e.message === 'unauthorized') {
@@ -982,7 +1006,7 @@ class ShtootPeh extends HTMLElement {
     try {
       await importKeyBundle(blob, pin, this.userID);
       this.cryptoKeys = await initKeys(this.userID, KEYS_URL);
-      this._publishDeviceKey();
+      this._deviceKeyPublished = this._publishDeviceKey();
       this._hideKeySetup();
     } catch (_) {
       errEl.textContent = 'Import failed — check your blob and code.';

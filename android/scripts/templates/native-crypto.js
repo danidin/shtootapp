@@ -100,8 +100,10 @@ export async function encryptForSpace(text, senderEmail, recipientB64, storedKey
   return envelope;
 }
 
-export async function decryptMessage(encryptedJson, _privateKey) {
-  const userID = activeUserID || (_privateKey && _privateKey.userID);
+// Version 1 opens with the identity key, version 2 with this device's key (see
+// FORWARD.md): CryptoStore picks.
+export async function decryptMessage(encryptedJson, _privateKey, forUserID) {
+  const userID = forUserID || activeUserID || (_privateKey && _privateKey.userID);
   if (!userID) throw new Error('No active userID for decrypt');
   const { plaintext } = await ShtootCrypto.decryptEnvelope({ userID, envelope: encryptedJson });
   return plaintext;

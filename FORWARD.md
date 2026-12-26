@@ -166,8 +166,11 @@ No new buttons. Rotation is silent.
 
 - **FCM payload size.** meitar sends the whole `text` as FCM data, capped at 4 KB.
   Each RSA wrap is 344 characters, so four devices take about 1.4 KB before the
-  message itself. Check long messages; if needed, meitar drops the wraps that
-  aren't for the device it sends to (FCM tokens would then carry the device ID).
+  message itself. Checked in step 4: with four device keys, texts up to about 1,500
+  characters fit. Longer ones go without the payload (the notification says "New
+  message"): FCM refuses oversized data as an invalid argument, which meitar took
+  for a dead token and removed, so before this a long message cost the recipient
+  their notifications.
 - **Android native decryption.** `FirebaseMessagingService` must look up the
   device key by key ID, including the previous key.
 - **Two tabs on one browser** share the IndexedDB keys: rotation must happen in
@@ -197,6 +200,9 @@ No new buttons. Rotation is silent.
 4. **Version 2 encryption.** Encrypt to all valid device keys, fall back to version
    1, decrypt by key ID on the web, in the WebView on Android and in the FCM
    service. Check the FCM size.
+   Built: `peh/envelope.js` (`encryptForDevices`, `keyIdOf`), version 2 in
+   `decryptMessage` and `CryptoStore.decryptEnvelope`, `_encrypt` in
+   `shtoot-peh.js`, and meitar's size limit.
 5. **The local history store.** Store decrypted version 2 shtoots; read it first.
 6. **Rotation and deletion.** Weekly new key, previous key deleted after 7 days,
    device keys over 30 days ignored. Test with the clock moved forward.

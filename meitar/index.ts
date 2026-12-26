@@ -44,6 +44,14 @@ interface Shtoot {
   media?: { id: string };
 }
 
+// FCM refuses data over 4096 bytes as an invalid argument, which sendToTokens takes
+// for a dead token and removes. So a payload that would go over is left out (with
+// room to spare), and the app says "New message" (or "📷 Photo") instead. Encrypted
+// payloads grow with the number of devices (see FORWARD.md).
+const FCM_DATA_BUDGET = 3800;
+const dataSize = (data: Record<string, string>) =>
+  Object.entries(data).reduce((n, [k, v]) => n + Buffer.byteLength(k) + Buffer.byteLength(v), 0);
+
 // A space is a comma-separated list of member emails. Public shtoots (no space) aren't pushed.
 const pushShtoot = async (shtoot: Shtoot) => {
   if (!isFcmReady() || !shtoot.space) return;
@@ -51,7 +59,7 @@ const pushShtoot = async (shtoot: Shtoot) => {
   for (const recipient of members.filter(m => m !== shtoot.userID)) {
     const tokens = Array.from(fcmTokens.get(recipient) || []);
     if (tokens.length === 0) continue;
-    const result = await sendToTokens(tokens, {
+    const data: Record<string, string> = {
       type: 'shtoot',
       shtootId: shtoot.ID,
       senderID: shtoot.userID,
@@ -61,7 +69,9 @@ const pushShtoot = async (shtoot: Shtoot) => {
       // FCM data values are strings. Tells the app to say "📷 Photo", and that an
       // encrypted payload decrypts to {t, mk, miv} rather than plain text.
       hasMedia: shtoot.media ? '1' : '',
-    });
+    };
+    if (dataSize(data) > FCM_DATA_BUDGET) data.payload = '';
+    const result = await sendToTokens(tokens, data);
     // Applied when the event comes back from Partzoof, like every other change.
     for (const t of result.invalidTokens) {
       await producer.send({

@@ -172,19 +172,42 @@ public class CryptoStore {
         return c.doFinal(pt);
     }
 
+    /** A device key's ID, as in peh/envelope.js: the first 9 bytes of SHA-256 of its spki, base64. */
+    static String keyIdOf(String spkiB64) throws Exception {
+        byte[] hash = MessageDigest.getInstance("SHA-256").digest(Base64.decode(spkiB64, Base64.NO_WRAP));
+        return Base64.encodeToString(java.util.Arrays.copyOf(hash, 9), Base64.NO_WRAP);
+    }
+
+    private PrivateKey loadDevicePrivateKey(String userId) throws Exception {
+        String b64 = prefs.getString(devicePriv(userId), null);
+        if (b64 == null) throw new IllegalStateException("No device key for " + userId);
+        return KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(Base64.decode(b64, Base64.NO_WRAP)));
+    }
+
     /**
-     * Decrypts an envelope JSON of the form { e2e:1, key, senderKey?, iv, ct }.
-     * Tries the recipient key first, then the senderKey (so the sender's own messages
-     * are also readable on their own device).
+     * Decrypts an envelope JSON. Version 1, { e2e:1, key, senderKey?, iv, ct }, opens
+     * with the identity key: the recipient's wrap first, then the senderKey (so the
+     * sender's own messages are also readable on their own device). Version 2,
+     * { e2e:2, iv, ct, keys: { keyId: wrap } }, opens with this device's key (see
+     * FORWARD.md).
      */
     public String decryptEnvelope(String userId, String envelopeJson) throws Exception {
         JSONObject env = new JSONObject(envelopeJson);
-        PrivateKey priv = loadPrivateKey(userId);
+        PrivateKey priv;
+        String[] candidates;
+        if (env.optInt("e2e") == 2) {
+            priv = loadDevicePrivateKey(userId);
+            JSONObject keys = env.optJSONObject("keys");
+            String pub = prefs.getString(devicePub(userId), null);
+            candidates = new String[] { keys == null || pub == null ? null : keys.optString(keyIdOf(pub), null) };
+        } else {
+            priv = loadPrivateKey(userId);
+            candidates = new String[] {
+                    env.optString("key", null),
+                    env.optString("senderKey", null),
+            };
+        }
         byte[] rawAes = null;
-        String[] candidates = new String[] {
-                env.optString("key", null),
-                env.optString("senderKey", null),
-        };
         for (String b64 : candidates) {
             if (b64 == null) continue;
             try {

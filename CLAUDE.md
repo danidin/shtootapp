@@ -95,6 +95,11 @@ Encrypted messages stored in `text` field as JSON:
 }
 ```
 
+Version 2 (`peh/envelope.js`, see `FORWARD.md`) wraps the AES key once per device key of the recipient and the sender, by key ID; clients send it when the recipient has device keys, and version 1 otherwise:
+```json
+{ "e2e": 2, "iv": "...", "ct": "...", "keys": { "<key ID>": "<RSA-OAEP-wrapped AES key>" } }
+```
+
 ### Visual Indicators
 - Encrypted messages: no icon (their first character is the regesh emoji, if any)
 - Unencrypted in 1:1 space: ⚠️ red warning badge
