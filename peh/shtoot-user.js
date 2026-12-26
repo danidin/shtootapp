@@ -65,8 +65,9 @@ class ShtootUser extends HTMLElement {
           background: light-dark(white, #1e1e1e);
           padding: 20px;
           border-radius: 8px;
-          max-width: 420px;
+          max-width: 480px;
           width: 90%;
+          box-sizing: border-box;
           font-family: sans-serif;
         }
         .modal-content h3 { margin-top: 0; font-size: 16px; }
@@ -84,15 +85,20 @@ class ShtootUser extends HTMLElement {
           padding: 6px;
           margin: 8px 0;
           box-sizing: border-box;
-          font-size: 18px;
-          letter-spacing: 4px;
+          font-size: 16px;
+          font-family: monospace;
+          letter-spacing: 1px;
           border: 1px solid light-dark(#ccc, #444);
           border-radius: 4px;
         }
+        /* On its own line, in one piece: XXXX-XXXX-XXXX-XXXX. Monospace tells 0 from O. */
         .pin {
-          font-size: 28px;
+          display: block;
+          white-space: nowrap;
+          font-family: monospace;
+          font-size: 18px;
           font-weight: bold;
-          letter-spacing: 6px;
+          letter-spacing: 1px;
           margin: 8px 0;
           color: light-dark(#0066cc, #6ab0ff);
         }
