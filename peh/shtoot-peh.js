@@ -1,11 +1,11 @@
-import { initKeys, createNewKey, importKeyBundle, encryptForSpace, decryptMessage, getStoredKeys, signShtoot, signDeviceKey, ensureDeviceKey, historyKey } from './crypto.js';
+import { initKeys, createNewKey, importKeyBundle, encryptForSpace, decryptMessage, getStoredKeys, signShtoot, signDeviceKey, ensureDeviceKey, retiringDeviceKeys, dropDeviceKeys, historyKey } from './crypto.js';
 import { gql } from './gql.js';
 import { GRAPHQL_URL, GRAPHQL_WS_URL, MEDIA_URL, KEYS_URL } from './config.js';
 import { emojiFor, ready as emojiReady } from './emoji.js';
 import { encryptFile, decryptFile } from './media-crypto.js';
 import { encryptForDevices, keyIdOf } from './envelope.js';
 import { openHistory } from './history.js';
-import { checkShtoot, fetchKey, knownKeys, rememberKey, verificationCode, fetchDeviceKeys, checkDeviceKeys, DEVICE_KEY_REFRESH } from './identity.js';
+import { checkShtoot, fetchKey, knownKeys, rememberKey, verificationCode, fetchDeviceKeys, checkDeviceKeys, DEVICE_KEY_ROTATION, DEVICE_KEY_GRACE } from './identity.js';
 
 // Shown at the end of a shtoot whose signature doesn't match the sender's key.
 const SIG_WARNING = "Couldn't verify who sent this";
@@ -316,7 +316,7 @@ class ShtootPeh extends HTMLElement {
     initKeys(this.userID, KEYS_URL).then(keys => {
       if (keys) {
         this.cryptoKeys = keys;
-        this._deviceKeyPublished = this._publishDeviceKey();
+        this._deviceKeyPublished = this._keepDeviceKey();
       } else {
         this._showKeySetup();
       }
@@ -756,6 +756,56 @@ class ShtootPeh extends HTMLElement {
     return knownKeys(this.userID, email);
   }
 
+  // Replaces the device key when it's due and publishes it, then deletes replaced
+  // keys whose grace period is over; again every hour while the app stays open.
+  _keepDeviceKey() {
+    clearInterval(this._deviceKeyTimer);
+    this._deviceKeyTimer = setInterval(() => {
+      this._deviceKeyPublished = this._publishDeviceKey().then(() => this._retireDeviceKeys());
+    }, 60 * 60 * 1000);
+    const published = this._publishDeviceKey();
+    published.then(() => this._retireDeviceKeys());
+    return published;
+  }
+
+  // Deletes replaced device keys whose grace period is over, once everything sent to
+  // them is in the history store: after that nothing, here or in Kafka, opens those
+  // shtoots again (see FORWARD.md). ozen's list of the shtoots the user can see tells
+  // when the history replay has brought them all.
+  async _retireDeviceKeys() {
+    if (this._retiring) return;
+    this._retiring = true;
+    try {
+      const old = await retiringDeviceKeys(this.userID, DEVICE_KEY_GRACE);
+      if (!old.length) return;
+      const list = this.shtoots;
+      const data = await gql(this.apiUrl, this.jwt, 'query { shtoots { ID } }');
+      if (!Array.isArray(data?.shtoots)) return;
+      const expected = data.shtoots.map(s => s.ID);
+      for (let waited = 0; ; waited++) {
+        const have = new Set(list.map(s => s.ID));
+        if (expected.every(id => have.has(id))) break;
+        if (list !== this.shtoots || waited > 300) return; // reconnected, or still missing: next time
+        await new Promise(r => setTimeout(r, 1000));
+      }
+      const oldIds = new Set(await Promise.all(old.map(keyIdOf)));
+      const keys = this.cryptoKeys || await (this._storedKeys ??= getStoredKeys(this.userID));
+      const history = await this._historyStore();
+      if (!keys || !history) return;
+      for (const s of list) {
+        const env = envelopeOf(s._wireText);
+        if (env?.e2e !== 2 || !env.keys || !Object.keys(env.keys).some(id => oldIds.has(id))) continue;
+        try { await this._open(s._wireText, keys); } catch (_) {}
+      }
+      await history.settled();
+      await dropDeviceKeys(this.userID, old);
+    } catch (err) {
+      console.error('Old device keys not deleted yet:', err);
+    } finally {
+      this._retiring = false;
+    }
+  }
+
   // Publishes this device's encryption key to kis, signed by the identity key (see
   // FORWARD.md), unless kis already lists it as it is now. Runs once the identity key
   // is set up; a failure is tried again on the next load.
@@ -763,7 +813,9 @@ class ShtootPeh extends HTMLElement {
     const keys = this.cryptoKeys;
     if (!keys) return;
     try {
-      const mine = this._myDeviceKey = await ensureDeviceKey(this.userID, DEVICE_KEY_REFRESH);
+      const mine = await ensureDeviceKey(this.userID, DEVICE_KEY_ROTATION);
+      if (mine.publicKeyB64 !== this._myDeviceKey?.publicKeyB64) this._myKeyId = null;
+      this._myDeviceKey = mine;
       const fields = { email: this.userID, device: mine.device, publicKey: mine.publicKeyB64, at: mine.at };
       // Checked against the identity key in use now: after "Generate new key…" the
       // same device key is signed again.
@@ -867,7 +919,7 @@ class ShtootPeh extends HTMLElement {
     } catch (_) {
       if (version === 2) {
         // History is opened before the device key is published, so look it up here.
-        this._myKeyId ??= ensureDeviceKey(this.userID, DEVICE_KEY_REFRESH).then(k => keyIdOf(k.publicKeyB64));
+        this._myKeyId ??= ensureDeviceKey(this.userID, DEVICE_KEY_ROTATION).then(k => keyIdOf(k.publicKeyB64));
         const wraps = parsed.keys && typeof parsed.keys === 'object' ? parsed.keys : {};
         if (!Object.hasOwn(wraps, await this._myKeyId)) shtoot._unreadable = NOT_FOR_DEVICE;
       }
@@ -896,7 +948,7 @@ class ShtootPeh extends HTMLElement {
     const saved = history && await history.get(envelope);
     if (saved !== undefined && saved !== null) return saved;
     const plaintext = await decryptMessage(envelope, keys.privateKey, this.userID);
-    history?.put(envelope, plaintext);
+    await history?.put(envelope, plaintext);
     return plaintext;
   }
 
@@ -1025,7 +1077,7 @@ class ShtootPeh extends HTMLElement {
     btn.textContent = 'Creating…';
     try {
       this.cryptoKeys = await createNewKey(this.userID, KEYS_URL);
-      this._deviceKeyPublished = this._publishDeviceKey();
+      this._deviceKeyPublished = this._keepDeviceKey();
       this._hideKeySetup();
     } catch (e) {
       if (e.message === 'unauthorized') {
@@ -1057,7 +1109,7 @@ class ShtootPeh extends HTMLElement {
     try {
       await importKeyBundle(blob, pin, this.userID);
       this.cryptoKeys = await initKeys(this.userID, KEYS_URL);
-      this._deviceKeyPublished = this._publishDeviceKey();
+      this._deviceKeyPublished = this._keepDeviceKey();
       this._hideKeySetup();
     } catch (_) {
       errEl.textContent = 'Import failed — check your blob and code.';

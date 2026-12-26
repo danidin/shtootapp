@@ -122,6 +122,16 @@ export async function signDeviceKey(storedKeys, fields) {
   return signDeviceKeyWith(fields, signer(storedKeys), storedKeys.publicKeyB64);
 }
 
+// The public keys of replaced device keys whose grace period (ms) is over.
+export async function retiringDeviceKeys(userID, grace) {
+  return (await ShtootCrypto.retiringDeviceKeys({ userID, grace })).publicKeys || [];
+}
+
+// Deletes those replaced device keys: what was sent to them can't be opened again.
+export async function dropDeviceKeys(userID, publicKeys) {
+  await ShtootCrypto.dropDeviceKeys({ userID, publicKeys });
+}
+
 // The key that encrypts this device's history store (see history.js). CryptoStore
 // keeps it, protected by the Keystore; the WebView holds it only in memory, as a
 // non-extractable key.
@@ -133,7 +143,8 @@ export async function historyKey(userID) {
 
 // This device's own encryption key (see FORWARD.md), kept by CryptoStore beside the
 // identity key and never exported. Returns { device, publicKeyB64, at }: made if
-// there's none, given a new time if its time is older than maxAge ms.
+// there's none, replaced if older than maxAge ms (the old one kept as previous until
+// dropDeviceKeys).
 export async function ensureDeviceKey(userID, maxAge) {
   const { device, publicKeyB64, at } = await ShtootCrypto.ensureDeviceKey({ userID, maxAge });
   return { device, publicKeyB64, at };

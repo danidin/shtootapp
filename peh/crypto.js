@@ -171,31 +171,60 @@ export async function signDeviceKey(storedKeys, fields) {
 }
 
 // This device's own encryption key (see FORWARD.md): made here and never exported,
-// unlike the identity key. Returns { device, publicKeyB64, at }: the key is made if
-// there's none, and given a new time if its time is older than maxAge ms. Tabs take
-// turns, so two tabs opened at once don't make two keys.
+// unlike the identity key. The record holds the current key and the keys it replaced
+// that aren't deleted yet: { device, privateKey, publicKeyB64, at, previous:
+// [{ privateKey, publicKeyB64, replacedAt }] }. Tabs take turns with it.
 const deviceKeyId = (userID) => 'device-' + userID;
 
-export async function ensureDeviceKey(userID, maxAge) {
+function withDeviceRecord(userID, change) {
   const run = async () => {
     const db = await openDb();
-    let rec = await dbGet(db, deviceKeyId(userID));
-    if (!rec) {
-      const keyPair = await crypto.subtle.generateKey(RSA_PARAMS, false, ['encrypt', 'decrypt']);
-      rec = {
-        device: arrayBufferToBase64(crypto.getRandomValues(new Uint8Array(16)).buffer),
-        privateKey: keyPair.privateKey,
-        publicKeyB64: arrayBufferToBase64(await crypto.subtle.exportKey('spki', keyPair.publicKey)),
-        at: Date.now(),
-      };
-      await dbPut(db, deviceKeyId(userID), rec);
-    } else if (Date.now() - rec.at > maxAge) {
-      rec = { ...rec, at: Date.now() };
-      await dbPut(db, deviceKeyId(userID), rec);
+    const rec = await dbGet(db, deviceKeyId(userID));
+    const next = await change(rec);
+    if (next !== rec) {
+      await dbPut(db, deviceKeyId(userID), next);
+      deviceKeys.delete(userID);
     }
-    return { device: rec.device, publicKeyB64: rec.publicKeyB64, at: rec.at };
+    return next;
   };
   return navigator.locks ? navigator.locks.request(deviceKeyId(userID), run) : run();
+}
+
+async function newDeviceKeyPair() {
+  const keyPair = await crypto.subtle.generateKey(RSA_PARAMS, false, ['encrypt', 'decrypt']);
+  return {
+    privateKey: keyPair.privateKey,
+    publicKeyB64: arrayBufferToBase64(await crypto.subtle.exportKey('spki', keyPair.publicKey)),
+    at: Date.now(),
+  };
+}
+
+// Returns { device, publicKeyB64, at }: the key is made if there's none, and replaced
+// if it is older than maxAge ms. The replaced key is kept as previous until
+// dropDeviceKeys deletes it.
+export async function ensureDeviceKey(userID, maxAge) {
+  const rec = await withDeviceRecord(userID, async (rec) => {
+    if (!rec) {
+      return { device: arrayBufferToBase64(crypto.getRandomValues(new Uint8Array(16)).buffer), ...await newDeviceKeyPair(), previous: [] };
+    }
+    if (Date.now() - rec.at <= maxAge) return rec;
+    const old = { privateKey: rec.privateKey, publicKeyB64: rec.publicKeyB64, replacedAt: Date.now() };
+    return { ...rec, ...await newDeviceKeyPair(), previous: [...(rec.previous || []), old] };
+  });
+  return { device: rec.device, publicKeyB64: rec.publicKeyB64, at: rec.at };
+}
+
+// The public keys of replaced device keys whose grace period (ms) is over.
+export async function retiringDeviceKeys(userID, grace) {
+  const rec = await openDb().then(db => dbGet(db, deviceKeyId(userID)));
+  return (rec?.previous || []).filter(p => Date.now() - p.replacedAt > grace).map(p => p.publicKeyB64);
+}
+
+// Deletes those replaced device keys: what was sent to them can't be opened again.
+export async function dropDeviceKeys(userID, publicKeys) {
+  await withDeviceRecord(userID, async (rec) => rec && {
+    ...rec, previous: (rec.previous || []).filter(p => !publicKeys.includes(p.publicKeyB64)),
+  });
 }
 
 
@@ -264,12 +293,14 @@ export async function historyKey(userID) {
   return navigator.locks ? navigator.locks.request(id, run) : run();
 }
 
-// This device's key for userID, with its key ID, looked up once.
+// This device's keys for userID, current and previous, with their key IDs, looked up
+// once (again after they change).
 const deviceKeys = new Map();
 function deviceKeyFor(userID) {
   if (!deviceKeys.has(userID)) {
     const found = openDb().then(db => dbGet(db, deviceKeyId(userID))).then(async rec =>
-      rec && { privateKey: rec.privateKey, id: await keyIdOf(rec.publicKeyB64) });
+      rec && Promise.all([rec, ...(rec.previous || [])].map(async k =>
+        ({ privateKey: k.privateKey, id: await keyIdOf(k.publicKeyB64) }))));
     deviceKeys.set(userID, found);
     // None yet: look again next time, once ensureDeviceKey has made it.
     found.then(d => { if (!d) deviceKeys.delete(userID); }, () => deviceKeys.delete(userID));
@@ -277,26 +308,25 @@ function deviceKeyFor(userID) {
   return deviceKeys.get(userID);
 }
 
-// Version 1 opens with the identity key (privateKey); version 2 with this device's
-// key for userID (see FORWARD.md).
+// Version 1 opens with the identity key (privateKey); version 2 with one of this
+// device's keys for userID, current or previous (see FORWARD.md).
 export async function decryptMessage(encryptedJson, privateKey, userID) {
   const env = JSON.parse(encryptedJson);
   const { iv, ct } = env;
-  let wraps = [env.key, env.senderKey];
+  let tries = [[privateKey, env.key], [privateKey, env.senderKey]];
   if (env.e2e === 2) {
-    const device = userID && await deviceKeyFor(userID);
-    if (!device) throw new Error('No device key');
-    privateKey = device.privateKey;
-    wraps = [env.keys && env.keys[device.id]];
+    const keys = userID && await deviceKeyFor(userID);
+    if (!keys) throw new Error('No device key');
+    tries = keys.map(k => [k.privateKey, env.keys && env.keys[k.id]]);
   }
 
   let rawAes;
-  for (const encKey of wraps) {
+  for (const [key, encKey] of tries) {
     if (!encKey) continue;
     try {
       rawAes = await crypto.subtle.decrypt(
         { name: 'RSA-OAEP' },
-        privateKey,
+        key,
         base64ToArrayBuffer(encKey)
       );
       break;

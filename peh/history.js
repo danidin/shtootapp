@@ -50,6 +50,7 @@ export async function openHistory(userID, key) {
 
   let queue = [];
   let flushing = null;
+  let failed = null;
   const flush = async () => {
     const batch = queue;
     queue = [];
@@ -58,9 +59,16 @@ export async function openHistory(userID, key) {
       const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(plaintext));
       return [hash, { iv, ct }];
     }));
-    const wtx = db.transaction(STORE, 'readwrite');
-    for (const [hash, row] of rows) wtx.objectStore(STORE).put(row, prefix + hash);
-    await new Promise((resolve, reject) => { wtx.oncomplete = resolve; wtx.onerror = () => reject(wtx.error); });
+    try {
+      const wtx = db.transaction(STORE, 'readwrite');
+      for (const [hash, row] of rows) wtx.objectStore(STORE).put(row, prefix + hash);
+      await new Promise((resolve, reject) => { wtx.oncomplete = resolve; wtx.onerror = () => reject(wtx.error); });
+    } catch (err) {
+      // Not stored: forgotten here too, so they're decrypted and stored again later.
+      for (const [hash] of batch) plain.delete(hash);
+      failed = err;
+      throw err;
+    }
   };
   // A history's worth of puts arrives at once on a first load: one write for all.
   const schedule = () => {
@@ -72,6 +80,15 @@ export async function openHistory(userID, key) {
   return {
     async get(envelope) {
       return plain.get(await hashOf(envelope));
+    },
+    // Resolves once everything put so far is written; throws if a write failed.
+    async settled() {
+      while (flushing) await flushing;
+      if (failed) {
+        const err = failed;
+        failed = null;
+        throw err;
+      }
     },
     async put(envelope, plaintext) {
       const hash = await hashOf(envelope);

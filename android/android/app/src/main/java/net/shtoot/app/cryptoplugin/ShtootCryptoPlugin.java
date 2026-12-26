@@ -1,5 +1,6 @@
 package net.shtoot.app.cryptoplugin;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -92,6 +93,43 @@ public class ShtootCryptoPlugin extends Plugin {
             call.resolve(res);
         } catch (Exception e) {
             call.reject("historyKey failed: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void retiringDeviceKeys(PluginCall call) {
+        String userId = requireUserID(call);
+        if (userId == null) return;
+        Double grace = call.getDouble("grace");
+        if (grace == null) {
+            call.reject("grace required");
+            return;
+        }
+        try {
+            JSObject res = new JSObject();
+            res.put("publicKeys", new JSArray(store().retiringDeviceKeys(userId, grace.longValue())));
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("retiringDeviceKeys failed: " + e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void dropDeviceKeys(PluginCall call) {
+        String userId = requireUserID(call);
+        if (userId == null) return;
+        JSArray keys = call.getArray("publicKeys");
+        if (keys == null) {
+            call.reject("publicKeys required");
+            return;
+        }
+        try {
+            store().dropDeviceKeys(userId, keys.<String>toList());
+            JSObject res = new JSObject();
+            res.put("ok", true);
+            call.resolve(res);
+        } catch (Exception e) {
+            call.reject("dropDeviceKeys failed: " + e.getMessage(), e);
         }
     }
 

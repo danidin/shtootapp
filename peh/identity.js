@@ -108,11 +108,13 @@ export async function makeSig(fields, sign, publicKeyB64) {
 // Device keys (see FORWARD.md): each device's own encryption key, signed by the
 // user's identity key, so clients can take it from kis without asking.
 
-const DAY = 24 * 60 * 60 * 1000;
-// A device re-signs its key with a new time once a week (and, later, replaces it),
-// and a device key older than 30 days is ignored: a device that hasn't been online
-// for a month drops out by itself.
-export const DEVICE_KEY_REFRESH = 7 * DAY;
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+// A device replaces its key every 48 hours and deletes the old one 48 hours later,
+// once what was sent to it is in the history store. A device key older than 30 days
+// is ignored: a device that hasn't been online for a month drops out by itself.
+export const DEVICE_KEY_ROTATION = 48 * HOUR;
+export const DEVICE_KEY_GRACE = 48 * HOUR;
 export const DEVICE_KEY_LIFETIME = 30 * DAY;
 
 export const deviceKeyStatement = ({ email, device, publicKey, at }) =>

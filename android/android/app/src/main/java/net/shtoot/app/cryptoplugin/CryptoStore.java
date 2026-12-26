@@ -22,6 +22,8 @@ import java.security.Signature;
 import java.security.spec.MGF1ParameterSpec;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
+import java.util.ArrayList;
+import java.util.List;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -88,6 +90,16 @@ public class CryptoStore {
     private static String devicePriv(String userId) { return "device-" + userId + "-priv"; }
     private static String devicePub(String userId) { return "device-" + userId + "-pub"; }
     private static String deviceAt(String userId) { return "device-" + userId + "-at"; }
+    // Replaced device keys not deleted yet: a JSON array of { priv, pub, replacedAt }.
+    private static String devicePrevious(String userId) { return "device-" + userId + "-previous"; }
+
+    private JSONArray previousDeviceKeys(String userId) {
+        try {
+            return new JSONArray(prefs.getString(devicePrevious(userId), "[]"));
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
 
     /** This device's own encryption key (see FORWARD.md): its ID, public key and time. */
     public static final class DeviceKey {
@@ -103,35 +115,62 @@ public class CryptoStore {
 
     /**
      * This device's own encryption key, made here and never exported, unlike the
-     * identity key. Made if there's none; given a new time if its time is older than
-     * maxAgeMs. Synchronized so two calls at once don't make two keys.
+     * identity key. Made if there's none; replaced if older than maxAgeMs, the old one
+     * kept as previous until dropDeviceKeys deletes it. Synchronized so two calls at
+     * once don't make two keys.
      */
     public synchronized DeviceKey ensureDeviceKey(String userId, long maxAgeMs) throws Exception {
         long now = System.currentTimeMillis();
         String device = prefs.getString(deviceId(userId), null);
         String pub = prefs.getString(devicePub(userId), null);
-        if (device == null || pub == null || !prefs.contains(devicePriv(userId))) {
+        String priv = prefs.getString(devicePriv(userId), null);
+        long at = prefs.getLong(deviceAt(userId), 0);
+        boolean exists = device != null && pub != null && priv != null;
+        if (exists && now - at <= maxAgeMs) return new DeviceKey(device, pub, at);
+
+        SharedPreferences.Editor edit = prefs.edit();
+        if (exists) {
+            JSONArray previous = previousDeviceKeys(userId);
+            previous.put(new JSONObject().put("priv", priv).put("pub", pub).put("replacedAt", now));
+            edit.putString(devicePrevious(userId), previous.toString());
+        } else {
             byte[] id = new byte[16];
             new SecureRandom().nextBytes(id);
             device = Base64.encodeToString(id, Base64.NO_WRAP);
-            KeyPairGenerator gen = KeyPairGenerator.getInstance("RSA");
-            gen.initialize(2048);
-            KeyPair pair = gen.generateKeyPair();
-            pub = Base64.encodeToString(pair.getPublic().getEncoded(), Base64.NO_WRAP);
-            prefs.edit()
-                    .putString(deviceId(userId), device)
-                    .putString(devicePriv(userId), Base64.encodeToString(pair.getPrivate().getEncoded(), Base64.NO_WRAP))
-                    .putString(devicePub(userId), pub)
-                    .putLong(deviceAt(userId), now)
-                    .commit();
-            return new DeviceKey(device, pub, now);
+            edit.putString(deviceId(userId), device);
         }
-        long at = prefs.getLong(deviceAt(userId), 0);
-        if (now - at > maxAgeMs) {
-            at = now;
-            prefs.edit().putLong(deviceAt(userId), at).commit();
+        KeyPairGenerator gen = KeyPairGenerator.getInstance("RSA");
+        gen.initialize(2048);
+        KeyPair pair = gen.generateKeyPair();
+        pub = Base64.encodeToString(pair.getPublic().getEncoded(), Base64.NO_WRAP);
+        edit.putString(devicePriv(userId), Base64.encodeToString(pair.getPrivate().getEncoded(), Base64.NO_WRAP))
+                .putString(devicePub(userId), pub)
+                .putLong(deviceAt(userId), now)
+                .commit();
+        return new DeviceKey(device, pub, now);
+    }
+
+    /** The public keys of replaced device keys whose grace period is over. */
+    public synchronized List<String> retiringDeviceKeys(String userId, long graceMs) throws Exception {
+        long now = System.currentTimeMillis();
+        JSONArray previous = previousDeviceKeys(userId);
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < previous.length(); i++) {
+            JSONObject p = previous.getJSONObject(i);
+            if (now - p.getLong("replacedAt") > graceMs) out.add(p.getString("pub"));
         }
-        return new DeviceKey(device, pub, at);
+        return out;
+    }
+
+    /** Deletes those replaced device keys: what was sent to them can't be opened again. */
+    public synchronized void dropDeviceKeys(String userId, List<String> publicKeys) throws Exception {
+        JSONArray previous = previousDeviceKeys(userId);
+        JSONArray kept = new JSONArray();
+        for (int i = 0; i < previous.length(); i++) {
+            JSONObject p = previous.getJSONObject(i);
+            if (!publicKeys.contains(p.getString("pub"))) kept.put(p);
+        }
+        prefs.edit().putString(devicePrevious(userId), kept.toString()).commit();
     }
 
     private static String historyPref(String userId) { return "history-" + userId + "-key"; }
@@ -192,10 +231,23 @@ public class CryptoStore {
         return Base64.encodeToString(java.util.Arrays.copyOf(hash, 9), Base64.NO_WRAP);
     }
 
-    private PrivateKey loadDevicePrivateKey(String userId) throws Exception {
-        String b64 = prefs.getString(devicePriv(userId), null);
-        if (b64 == null) throw new IllegalStateException("No device key for " + userId);
-        return KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(Base64.decode(b64, Base64.NO_WRAP)));
+    private static PrivateKey privateKeyFrom(String pkcs8B64) throws Exception {
+        return KeyFactory.getInstance("RSA").generatePrivate(new PKCS8EncodedKeySpec(Base64.decode(pkcs8B64, Base64.NO_WRAP)));
+    }
+
+    /** This device's keys, current then previous, as { priv, pub } in base64. */
+    private synchronized List<String[]> deviceKeyPairs(String userId) throws Exception {
+        List<String[]> pairs = new ArrayList<>();
+        String priv = prefs.getString(devicePriv(userId), null);
+        String pub = prefs.getString(devicePub(userId), null);
+        if (priv != null && pub != null) pairs.add(new String[] { priv, pub });
+        JSONArray previous = previousDeviceKeys(userId);
+        for (int i = 0; i < previous.length(); i++) {
+            JSONObject p = previous.getJSONObject(i);
+            pairs.add(new String[] { p.getString("priv"), p.getString("pub") });
+        }
+        if (pairs.isEmpty()) throw new IllegalStateException("No device key for " + userId);
+        return pairs;
     }
 
     /**
@@ -207,27 +259,31 @@ public class CryptoStore {
      */
     public String decryptEnvelope(String userId, String envelopeJson) throws Exception {
         JSONObject env = new JSONObject(envelopeJson);
-        PrivateKey priv;
-        String[] candidates;
+        byte[] rawAes = null;
         if (env.optInt("e2e") == 2) {
-            priv = loadDevicePrivateKey(userId);
+            // This device's current key, then any previous one not deleted yet.
             JSONObject keys = env.optJSONObject("keys");
-            String pub = prefs.getString(devicePub(userId), null);
-            candidates = new String[] { keys == null || pub == null ? null : keys.optString(keyIdOf(pub), null) };
+            for (String[] pair : keys == null ? new ArrayList<String[]>() : deviceKeyPairs(userId)) {
+                String wrap = keys.optString(keyIdOf(pair[1]), null);
+                if (wrap == null) continue;
+                try {
+                    rawAes = rsaDecrypt(privateKeyFrom(pair[0]), Base64.decode(wrap, Base64.NO_WRAP));
+                    break;
+                } catch (Exception ignored) {}
+            }
         } else {
-            priv = loadPrivateKey(userId);
-            candidates = new String[] {
+            PrivateKey priv = loadPrivateKey(userId);
+            String[] candidates = new String[] {
                     env.optString("key", null),
                     env.optString("senderKey", null),
             };
-        }
-        byte[] rawAes = null;
-        for (String b64 : candidates) {
-            if (b64 == null) continue;
-            try {
-                rawAes = rsaDecrypt(priv, Base64.decode(b64, Base64.NO_WRAP));
-                break;
-            } catch (Exception ignored) {}
+            for (String b64 : candidates) {
+                if (b64 == null) continue;
+                try {
+                    rawAes = rsaDecrypt(priv, Base64.decode(b64, Base64.NO_WRAP));
+                    break;
+                } catch (Exception ignored) {}
+            }
         }
         if (rawAes == null) throw new IllegalStateException("Could not unwrap AES key");
 

@@ -7,8 +7,8 @@ everything, past and future, until the user generates a new key.
 
 Forward secrecy means a key that leaks today doesn't open what was sent before it.
 Signal gets it per message with the Double Ratchet (see `SIGNAL.md`). This plan
-gets it per week, with much less machinery, by building on signed shtoots (see
-`IDENTITY.md`): each device has its own encryption key, replaces it every week and
+gets it per 48 hours, with much less machinery, by building on signed shtoots (see
+`IDENTITY.md`): each device has its own encryption key, replaces it every 48 hours and
 deletes the old one.
 
 ## The design
@@ -20,8 +20,8 @@ identity key  (today's RSA key: shared by the user's devices, never rotates,
    │           trusted on first use and checked by comparing codes)
    │
    ├── signs every shtoot                       (as today)
-   └── signs each device's encryption key ──►  device key: phone, rotates weekly
-                                           ──►  device key: web, rotates weekly
+   └── signs each device's encryption key ──►  device key: phone, rotates every 48h
+                                           ──►  device key: web, rotates every 48h
 ```
 
 - **Identity key**: the existing RSA key pair (`keypair-<userID>` on the web,
@@ -30,7 +30,7 @@ identity key  (today's RSA key: shared by the user's devices, never rotates,
   contacts: the keys they've accepted, and the verification codes, stay valid.
   After this plan it no longer receives new messages.
 - **Device key**: an RSA-OAEP-2048 key pair made by each device, never exported,
-  replaced every week. Same algorithm as today so the encryption code on the web
+  replaced every 48 hours. Same algorithm as today so the encryption code on the web
   and in `CryptoStore.java` is reused (X25519 would be smaller; see Later).
 
 Because a device key is signed by the identity key, clients can take device keys
@@ -39,7 +39,7 @@ but can't add one they hold. The key-change box stays for identity keys only.
 
 Why a key per device and not one shared rotating key: a shared key has to reach
 the other devices either encrypted to something long-lived (the identity key, so a
-leak of it opens every week's key from Kafka) or derived from a shared secret by
+leak of it opens every key from Kafka) or derived from a shared secret by
 hashing (so whoever gets the secret once, from a leaked export blob, reads every
 future message silently). A device key is never exported, so an export blob holds
 only the identity key, and reading future messages takes publishing a device key,
@@ -116,12 +116,18 @@ it too, which `senderKey` does today):
 
 ### Rotating and deleting
 
-- When the app opens, and every few hours while it stays open, a device whose
-  current key is 7 days old makes a new one, publishes it, and keeps the old
-  private key as "previous".
-- A previous key is deleted 7 days after it was replaced, which gives senders with
-  a slightly stale copy time to catch up. So a stolen device key opens at most
-  about two weeks of messages, and only those wrapped to that device.
+- When the app opens, and every hour while it stays open, a device whose current
+  key is over 48 hours old makes a new one (same device ID), publishes it, and
+  keeps the old private key as "previous". Opening tries the current key, then
+  any previous one.
+- A previous key is deleted once it was replaced over 48 hours ago, which gives
+  senders with a stale copy time to catch up, and only once everything sent to it
+  is in the history store: the client asks ozen for the IDs of every shtoot the
+  user can see, waits until the history replay has brought them all, opens and
+  stores each one wrapped to the old key, waits for the store to be written, and
+  then deletes. If any of that fails, it tries again in an hour. So a stolen device
+  key opens at most about four days of messages, and only those wrapped to that
+  device.
 - Deleting is the point: without it this is just more keys.
 
 ### Keeping history readable
@@ -162,7 +168,7 @@ No new buttons. Rotation is silent.
 - **The identity key itself.** Whoever steals it can sign a device key of their
   own and read new messages, until the user generates a new identity key and
   contacts accept it. Signal has the same limit for its identity key.
-- **Per-message secrecy.** Messages inside one week share a key. The Double Ratchet
+- **Per-message secrecy.** Messages inside 48 hours share a key. The Double Ratchet
   in `SIGNAL.md` closes that.
 - **A thief with the unlocked device** reads its local history store, as with any
   messenger that keeps history.
@@ -214,8 +220,12 @@ No new buttons. Rotation is silent.
    key…" then says history stays on your devices.
    Built: `peh/history.js`, `historyKey` in `crypto.js` (and the Android version,
    from `CryptoStore`), `_open` and the background fill in `shtoot-peh.js`.
-6. **Rotation and deletion.** Weekly new key, previous key deleted after 7 days,
-   device keys over 30 days ignored. Test with the clock moved forward.
+6. **Rotation and deletion.** A new key every 48 hours, the previous key deleted
+   48 hours later, device keys over 30 days ignored. Test with the clock moved
+   forward.
+   Built: rotation in `ensureDeviceKey` and `CryptoStore.ensureDeviceKey`,
+   `retiringDeviceKeys` and `dropDeviceKeys` on both, `_keepDeviceKey` and
+   `_retireDeviceKeys` in `shtoot-peh.js`, `settled()` in `history.js`.
 7. **ozen drops `/key`**, once no app older than step 2 is in use.
 
 ## Later
@@ -232,7 +242,8 @@ No new buttons. Rotation is silent.
 
 ## Decisions
 
-- Rotation period: 7 days, previous key kept 7 days.
+- Rotation period: 48 hours, previous key kept 48 hours (and until what was sent
+  to it is stored).
 - Device keys older than 30 days are ignored.
 - A key per device, not one shared rotating key (see Two kinds of key).
 - Keys move from ozen to a new service, kis; not boris, which holds the session
