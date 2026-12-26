@@ -3,7 +3,7 @@ import { gql } from './gql.js';
 import { GRAPHQL_URL, GRAPHQL_WS_URL, MEDIA_URL } from './config.js';
 import { emojiFor, ready as emojiReady } from './emoji.js';
 import { encryptFile, decryptFile } from './media-crypto.js';
-import { checkShtoot, knownKeys, rememberKey } from './identity.js';
+import { checkShtoot, fetchKey, knownKeys, rememberKey, verificationCode } from './identity.js';
 
 // Shown at the end of a shtoot whose signature doesn't match the sender's key.
 const SIG_WARNING = "Couldn't verify who sent this";
@@ -69,6 +69,15 @@ class ShtootPeh extends HTMLElement {
           font-size: 13px;
         }
         .keychange p { margin: 0 0 6px; }
+        .keychange .code {
+          display: grid;
+          grid-template-columns: repeat(4, auto);
+          justify-content: start;
+          gap: 2px 12px;
+          margin: 0 0 8px;
+          font-family: monospace;
+          font-size: 14px;
+        }
         .keychange button { margin: 0; width: auto; padding: 4px 10px; }
         /* The compose box looks like one textarea and holds the photo preview, the text
            and the attach button. It takes the direction of what is typed, so the button
@@ -663,11 +672,8 @@ class ShtootPeh extends HTMLElement {
     return knownKeys(this.userID, email);
   }
 
-  // The key ozen has for someone now, or null.
   _fetchKey(email) {
-    const apiBase = this.apiUrl.replace('/graphql', '');
-    return fetch(`${apiBase}/key/${encodeURIComponent(email)}`)
-      .then(r => r.ok ? r.json() : {}).then(j => j.publicKey || null).catch(() => null);
+    return fetchKey(this.apiUrl, email);
   }
 
   // Whether ozen's key for someone isn't the latest this device accepted. Someone seen
@@ -691,12 +697,16 @@ class ShtootPeh extends HTMLElement {
       const key = await this._fetchKey(email);
       if (key && this._keyChanged(email, key)) changed.push({ email, key });
     }
+    // The code with each new key, to compare with them before accepting it.
+    const mine = this.cryptoKeys || await (this._storedKeys ??= getStoredKeys(this.userID));
+    for (const c of changed) c.code = mine ? await verificationCode(mine.publicKeyB64, c.key) : [];
     if (space !== this.space) return; // switched away meanwhile
-    this.keyChangeEl.innerHTML = changed.map(({ email }, i) => `
+    this.keyChangeEl.innerHTML = changed.map(({ email, code }, i) => `
       <div class="change">
         <p><b>${this._escapeHtml(email)}</b>'s key changed. They may have set up Shtoot again,
-        or someone may be trying to read or fake their messages. Check with them before
-        accepting.</p>
+        or someone may be trying to read or fake their messages. Before accepting, compare
+        this code with them, in person or on a call:</p>
+        <div class="code">${code.map(g => `<span>${g}</span>`).join('')}</div>
         <button data-i="${i}">Accept new key</button>
       </div>`).join('');
     this.keyChangeEl.hidden = !changed.length;

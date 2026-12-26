@@ -48,6 +48,11 @@ export async function checkShtoot(shtoot, keys) {
   return { status: 'bad' };
 }
 
+// The key ozen has for someone now, or null. apiUrl is the GraphQL URL.
+export const fetchKey = (apiUrl, email) =>
+  fetch(`${apiUrl.replace('/graphql', '')}/key/${encodeURIComponent(email)}`)
+    .then(r => r.ok ? r.json() : {}).then(j => j.publicKey || null).catch(() => null);
+
 // The keys this device has accepted for each sender, per signed-in user: the first one
 // seen, and any the user accepted later, the latest last. Earlier keys are kept, so
 // older shtoots stay valid after a key change.
@@ -65,6 +70,21 @@ export function rememberKey(me, email, publicKeyB64) {
   if (keys[keys.length - 1] === publicKeyB64) return;
   all[email] = [...keys.filter(k => k !== publicKeyB64), publicKeyB64];
   localStorage.setItem(knownKeysItem(me), JSON.stringify(all));
+}
+
+// The code two people compare, in person or on a call, to check that no one swapped
+// their keys (see IDENTITY.md): 12 groups of 5 digits from both public keys, the same
+// whichever of the two computes it. It changes when either key does.
+export async function verificationCode(keyA, keyB) {
+  const [x, y] = [keyA, keyB].sort();
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-512', new TextEncoder().encode(`shtoot-code/1\n${x}\n${y}`)));
+  const groups = [];
+  for (let i = 0; i < 12; i++) {
+    let v = 0;
+    for (let j = 0; j < 5; j++) v = v * 256 + hash[i * 5 + j];
+    groups.push(String(v % 100000).padStart(5, '0'));
+  }
+  return groups;
 }
 
 // Returns the shtoot's `sig` field, or null if this device can't sign. `sign` turns

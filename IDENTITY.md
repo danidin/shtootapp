@@ -89,10 +89,15 @@ The ⚠️ for unencrypted messages in 1:1 stays.
 
 ### Verification code
 
-The 1:1 profile shows a code made from both public keys:
-`SHA-256(sorted [my key, their key])`, shown as 12 groups of 5 digits. The two
-people compare it in person or on a call. Matching codes mean no insider swapped a
-key, including at first contact, which remembering keys alone can't catch.
+A code made from both public keys: `SHA-512("shtoot-code/1\n" + the two keys,
+sorted, joined by "\n")`, shown as 12 groups of 5 digits (each from 5 bytes of the
+hash, mod 100000), the same on both sides. The two people compare it in person or
+on a call. Matching codes mean no insider swapped a key, including at first
+contact, which remembering keys alone can't catch.
+
+- In a 1:1 space, the profile sidebar has "Compare codes with <contact>…", for our
+  key and the latest one accepted for them.
+- The key-change box shows the code with the new key, to compare before accepting.
 
 ## What this doesn't cover
 
@@ -127,7 +132,8 @@ key, including at first contact, which remembering keys alone can't catch.
    Code done 2026-12-26, not yet released.
 4. **Encrypting to the remembered key**, the key-change warning and accepting a
    change. Code done 2026-12-26, not yet released.
-5. **Verification code** in the 1:1 profile.
+5. **Verification code** in the profile sidebar and the key-change box. Code done
+   2026-12-26, not yet released.
 6. **Non-extractable keys**: if the stored key can't be exported, offer to make a
    new key (the export flow already does this), since that user can't sign.
 7. Later: the FCM service verifies before notifying.

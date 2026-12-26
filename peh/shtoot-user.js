@@ -1,5 +1,6 @@
 import { getStoredKeys, exportKeyBundle, importKeyBundle, clearStoredKey, initKeys } from './crypto.js';
 import { GRAPHQL_URL } from './config.js';
+import { fetchKey, knownKeys, normalizeSpace, rememberKey, verificationCode } from './identity.js';
 
 class ShtootUser extends HTMLElement {
   constructor() {
@@ -95,12 +96,23 @@ class ShtootUser extends HTMLElement {
         .pin {
           display: block;
           white-space: nowrap;
+          user-select: all;
           font-family: monospace;
           font-size: 18px;
           font-weight: bold;
           letter-spacing: 1px;
           margin: 8px 0;
           color: light-dark(#0066cc, #6ab0ff);
+        }
+        /* The verification code: 12 groups of 5 digits, in rows of four. */
+        .code {
+          display: grid;
+          grid-template-columns: repeat(4, auto);
+          justify-content: start;
+          gap: 4px 14px;
+          margin: 12px 0;
+          font-family: monospace;
+          font-size: 18px;
         }
         .btn-row {
           display: flex;
@@ -140,6 +152,7 @@ class ShtootUser extends HTMLElement {
       <button id="logout">Log Out</button>
       <button id="export-key">Export key…</button>
       <button id="import-key">Import key…</button>
+      <button id="verify-key" hidden></button>
       <!-- Filled in by the Android build (android/scripts/sync-peh.js); empty on the web. -->
       <div class="app-version"></div>
 
@@ -152,7 +165,19 @@ class ShtootUser extends HTMLElement {
           <p><small>Keep the code separate from the blob. You'll need both to import on the new device.</small></p>
           <div class="btn-row">
             <button class="btn-primary" id="copy-blob">Copy blob</button>
+            <button id="copy-pin">Copy code</button>
             <button id="close-export">Close</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal" id="verify-modal">
+        <div class="modal-content">
+          <h3>Compare codes</h3>
+          <p id="verify-text"></p>
+          <div class="code" id="verify-code"></div>
+          <div class="btn-row">
+            <button id="close-verify">Close</button>
           </div>
         </div>
       </div>
@@ -187,20 +212,69 @@ class ShtootUser extends HTMLElement {
     this.shadowRoot.getElementById('close-export').onclick = () => {
       this.shadowRoot.getElementById('export-modal').classList.remove('open');
     };
-    this.shadowRoot.getElementById('copy-blob').onclick = () => {
-      const blob = this.shadowRoot.getElementById('export-blob').value;
-      navigator.clipboard.writeText(blob).then(() => {
-        const btn = this.shadowRoot.getElementById('copy-blob');
+    for (const [id, label, text] of [
+      ['copy-blob', 'Copy blob', () => this.shadowRoot.getElementById('export-blob').value],
+      ['copy-pin', 'Copy code', () => this.shadowRoot.getElementById('export-pin').textContent],
+    ]) {
+      const btn = this.shadowRoot.getElementById(id);
+      btn.onclick = () => navigator.clipboard.writeText(text()).then(() => {
         btn.textContent = 'Copied!';
-        setTimeout(() => { btn.textContent = 'Copy blob'; }, 2000);
+        setTimeout(() => { btn.textContent = label; }, 2000);
       });
-    };
+    }
 
     this.shadowRoot.getElementById('close-import').onclick = () => {
       this.shadowRoot.getElementById('import-modal').classList.remove('open');
       this.shadowRoot.getElementById('import-error').textContent = '';
     };
     this.shadowRoot.getElementById('do-import').onclick = () => this._doImport();
+
+    this.shadowRoot.getElementById('verify-key').onclick = () => this._doVerify();
+    this.shadowRoot.getElementById('close-verify').onclick = () => {
+      this.shadowRoot.getElementById('verify-modal').classList.remove('open');
+    };
+    this._updateVerifyButton();
+    window.addEventListener('shtoot-space', () => this._updateVerifyButton());
+  }
+
+  // The other person in the 1:1 space on screen, or null.
+  _contact() {
+    const members = normalizeSpace(new URLSearchParams(window.location.search).get('space')).split(',').filter(Boolean);
+    const others = members.filter(e => e !== this.userID);
+    return members.length <= 2 && others.length === 1 ? others[0] : null;
+  }
+
+  _updateVerifyButton() {
+    const contact = this._contact();
+    const btn = this.shadowRoot.getElementById('verify-key');
+    btn.hidden = !contact;
+    btn.textContent = contact ? `Compare codes with ${contact}…` : '';
+  }
+
+  // The code for our key and the one this device accepted for the contact (see
+  // IDENTITY.md). With none accepted yet, the key ozen has is accepted, as on first
+  // sight anywhere else.
+  async _doVerify() {
+    const contact = this._contact();
+    if (!contact) return;
+    const mine = await getStoredKeys(this.userID);
+    if (!knownKeys(this.userID, contact).length) {
+      const key = await fetchKey(this.apiUrl, contact);
+      if (key) rememberKey(this.userID, contact, key);
+    }
+    const theirs = knownKeys(this.userID, contact).at(-1);
+    const textEl = this.shadowRoot.getElementById('verify-text');
+    const codeEl = this.shadowRoot.getElementById('verify-code');
+    codeEl.innerHTML = '';
+    if (!mine) {
+      textEl.textContent = 'There is no key on this device yet.';
+    } else if (!theirs) {
+      textEl.textContent = `${contact} hasn't set up encryption yet.`;
+    } else {
+      textEl.textContent = `Compare these numbers with ${contact}, in person or on a call. If they match, no one has swapped your keys. They change if either of you sets Shtoot up again.`;
+      codeEl.innerHTML = (await verificationCode(mine.publicKeyB64, theirs)).map(g => `<span>${g}</span>`).join('');
+    }
+    this.shadowRoot.getElementById('verify-modal').classList.add('open');
   }
 
   async _doExport() {

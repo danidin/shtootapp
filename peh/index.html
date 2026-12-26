@@ -112,8 +112,9 @@
         left: auto;
         transform: translateX(100%);
       }
-      .sidebar-left.open { transform: translateX(0); }
-      .sidebar-right.open { transform: translateX(0); }
+      /* none, not translateX(0): a transform would confine the sidebar's dialogs
+         (export, compare codes), which are position: fixed, to the sidebar's width. */
+      .sidebar-left.open, .sidebar-right.open { transform: none; }
       .mobile-header { display: flex; }
       .overlay.open { display: block; }
       main { padding: 10px; flex: 1; min-height: 0; }
