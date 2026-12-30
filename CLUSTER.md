@@ -1,0 +1,206 @@
+# Partzoof as a cluster, and a second site
+
+Status (2026-12-30): plan.
+
+## Why
+
+michaelserv runs everything, so a home outage stops Shtoot. Since SYNC.md the app shows history from the device during an
+outage, but nobody can send or receive until michaelserv is back.
+
+This plan makes two changes:
+
+- **Partzoof becomes a three-broker Kafka cluster**, one broker at home and two on OCI. Every event is kept on all three
+  brokers, so losing a site loses nothing.
+- **The OCI Micro becomes a second site.** It runs ozen, kis, boris and meitar against the same cluster, and the app
+  switches to it when michaelserv can't be reached.
+
+It keeps to the principles in `MICHAELSERV.md`:
+- There is still one Partzoof, with one log: one order and the same IDs on both sites.
+- Copying events between brokers is Kafka's own job. No service merges anything.
+- Both sites run the same services, unchanged except where noted below.
+
+## The picture
+
+```
+                 app (web, Android): uses one site at a time, switches on failure
+                 │                                         │
+   ozen/boris/kis.shtoot.net                    ozen2/boris2/kis2.shtoot.net
+                 │                                         │
+                 │                              OCI load balancer, TCP 443 (passthrough)
+                 │                                         │
+┌─ michaelserv (home) ─────────────┐        ┌─ Micro (OCI, E2.1.Micro, 1 GB) ─┐
+│ Caddy  ozen  boris  kis  meitar  │        │ Caddy  ozen  boris  kis  meitar  │
+│ ayin (photos: this site only)    │        │                                  │
+│ kafka 1                          │        │                                  │
+└───────────────┬──────────────────┘        └───────────────┬──────────────────┘
+                │  WireGuard mesh, 10.66.0.0/24 (OCI hosts dial home)
+        ┌───────┴──────────────────┬────────────────────────┘
+┌─ partzoof (OCI, A1, 1/6 GB) ┐  ┌─ partzoof2 (OCI, A1, 1/6 GB, new) ┐
+│ kafka 2                     │  │ kafka 3                            │
+└─────────────────────────────┘  └────────────────────────────────────┘
+```
+
+| Host | WireGuard IP | Runs |
+|------|--------------|------|
+| michaelserv | 10.66.0.1 | Kafka node 1, all services, Caddy |
+| partzoof (existing A1, 1 OCPU, 6 GB) | 10.66.0.2 | Kafka node 2 |
+| partzoof2 (new A1, 1 OCPU, 6 GB) | 10.66.0.3 | Kafka node 3 |
+| Micro (existing E2.1.Micro, 1 GB) | 10.66.0.4 | ozen, kis, boris, meitar, Caddy |
+
+**Cost:** nothing on Pay As You Go.
+- A1 uses 2 of the 4 free OCPUs and 12 of the 24 GB.
+- Storage: three boot disks of about 47–50 GB each, out of the free 200 GB.
+- Traffic: far under the free 10 TB a month.
+
+## The cluster
+
+- **KRaft, not ZooKeeper.** Each node is both a broker and a controller (combined mode), so there are three containers,
+  not six. KRaft is where Kafka is going (ZooKeeper is gone in Kafka 4). It also frees ZooKeeper's memory on michaelserv,
+  which only has about 1–1.5 GB for Kafka.
+- **The OCI hosts keep their current layout:** no public IPs and no ingress, reached through the bastion. The only way
+  in from the internet is the load balancer.
+- **`shtootapp-events` keeps its single partition,** so the whole history keeps one order.
+  - Replication factor 3, `min.insync.replicas` 2: a write counts once 2 of the 3 brokers have it.
+  - Producers send with `acks=all`.
+  - Unclean leader election stays off, so a broker that fell behind can never become leader and drop acked events.
+- **`__consumer_offsets` also gets 3 replicas.** meitar's sending group (below) is the first thing to rely on committed
+  offsets.
+- **Each node listens only on its WireGuard IP**, and advertises that IP. Services list all three brokers in
+  `KAFKA_BROKER` (comma-separated) instead of `kafka:29092`, and stay connected while any one broker is down.
+- **The heap is capped** at about 512 MB on michaelserv. The A1 nodes can have more.
+
+**What survives what:**
+
+| Down | Result |
+|------|--------|
+| michaelserv (home internet, power) | Nothing is lost. The OCI brokers are 2 of 3 and keep accepting writes. The app moves to the Micro. |
+| One OCI broker | Nothing noticeable. 2 of 3 are still up. |
+| The Micro | The second site is gone; michaelserv carries on as now. |
+| All of OCI | Writes stop everywhere, even with michaelserv fine: 1 of 3 isn't a majority. History still shows (from the device and ozen's memory). |
+| Only the tunnel from home | Same as "all of OCI" for michaelserv's services. ozen there has to say so (step 7), so the app moves to the Micro. |
+
+The last two rows are the price of having the majority in OCI. Moving it home would need a second home broker, which a
+home outage takes down along with the first.
+
+## WireGuard
+
+- **A full mesh of the four hosts** on 10.66.0.0/24. Kafka's ports are never public, and every node is known by one
+  address (its WireGuard IP) to everyone.
+- **Each host has one key pair.** Private keys stay on their host (in `/etc/wireguard`) and never go in the repo; the
+  repo keeps only a template with the public keys and IPs.
+- **The OCI hosts dial home.** They have no ingress, but they do reach the internet (they pull images). Each one
+  connects out to `michaelserv7.duckdns.org:51820` and keeps the connection open (`PersistentKeepalive = 25`). So:
+  - The home router forwards UDP 51820 to michaelserv, next to the 443 it already forwards. WireGuard doesn't answer
+    packets without a valid key, so scanners see nothing there.
+  - The home IP can change behind the DuckDNS name, and WireGuard looks a name up only when it starts. The OCI hosts
+    run wireguard-tools' `reresolve-dns.sh` on a timer to follow it.
+- **Between OCI hosts,** the tunnels use the VCN's private IPs as endpoints. That traffic never leaves the VCN; the
+  subnet's security list must allow UDP 51820 inside it.
+- **Nothing in OCI changes for WireGuard:** no public IPs, no new listeners.
+
+## The second site (the Micro)
+
+- **The services:** ozen, kis, boris and meitar, unchanged and built from the same compose files, behind their own Caddy.
+  1 GB is enough for these Node services. The Micro runs no Kafka.
+- **The way in is the existing OCI load balancer,** with its 443 listener changed to plain TCP passthrough to the Micro's
+  port 443. Caddy on the Micro does TLS and gets its own certificates over TLS-ALPN-01, as on michaelserv; the load
+  balancer only forwards bytes. The load balancer's hand-renewed certificate (it expires 2027-01-05) stops being needed.
+- **The hostnames:** `ozen2.shtoot.net`, `boris2.shtoot.net` and `kis2.shtoot.net` point at the load balancer's IP,
+  like `api` does now.
+- **`api.shtoot.net` is dropped** when the listener becomes TCP. Only apps from before v7 used it, and they're
+  unsupported. Its DNS record can go too.
+- **boris** gets the same `BORIS_SIGNING_KEY` as michaelserv's, in its own `.env` (never committed). Either site's
+  sessions then work at both.
+- **ozen and kis** build their state from the log as now, and see the same order and IDs. An app that switches sites
+  keeps its saved list: its `after` ID exists on both.
+- **ayin stays on michaelserv only.** Its photos are files on that disk, not in Partzoof. During an outage, text works,
+  but photos don't load or upload. Making photos survive needs storage both sites can reach (see Later).
+
+### meitar on two sites
+
+Today every meitar boot reads the whole log with a throwaway group, and pushes every shtoot that arrives after it
+started. Two meitars would send every push twice.
+
+The change:
+- **Tokens:** every meitar keeps reading the whole log with a throwaway group, as now. Only the tokens come from this
+  reader.
+- **Pushes:** a second consumer in one fixed group, `meitar-push`, sends the pushes. With one partition, Kafka gives it
+  to one meitar at a time. If that meitar dies or loses its connection, the other gets the partition within about
+  30 seconds.
+- **Sending:** that meitar sends from the group's committed offset, after its token reader has caught up. Nothing said
+  during the handover is skipped; at worst one push is sent twice.
+- **A side benefit:** shtoots said while meitar is restarting now get their push too.
+
+## The app
+
+- **`peh/config.js` names both sites,** each with its ozen, boris and kis URLs. The app uses one site for all three at a
+  time, starting with michaelserv. Photos always use `ayin.shtoot.net`.
+- **The app switches sites when** the connection to its current site fails a few times in a row, or that site's ozen
+  reports it can't reach Partzoof (step 7). It stays on the site it switched to.
+- **Going back to michaelserv:** the app tries it when it next opens, and in the background every few minutes, so most
+  traffic returns home after an outage.
+- **Notifications** need nothing new. Both meitars know every token, because the tokens come from the shared log.
+
+## Steps
+
+1. **The new A1 VM.** Create partzoof2 (1 OCPU, 6 GB, Ubuntu, about 50 GB boot disk) in the same private subnet as the
+   others, with no public IP, and install Docker.
+2. **WireGuard.**
+   - Forward UDP 51820 to michaelserv on the home router.
+   - Allow UDP 51820 inside the OCI subnet.
+   - Install and configure the mesh on all four hosts, with the DNS re-resolve timer on the OCI ones.
+   - Check that every pair can ping, and that the tunnels come back after michaelserv restarts.
+3. **The cluster, empty.** Rewrite `partzoof/docker-compose.yml` as one KRaft node, with the node ID and WireGuard IP
+   from each host's `.env`. Try it first locally, as three nodes on one machine: kill nodes, write and read through it.
+   Then start it on the three hosts with no data, and create `shtootapp-events` with 3 replicas and `min.insync.replicas`
+   2.
+4. **meitar's push group** (the change above). Test it locally with two meitars: one push per shtoot, and a handover
+   when one is killed. Deploy it to michaelserv; it still works with one broker.
+5. **The move.** A short planned stop, like 2026-12-16:
+   - Stop michaelserv's services.
+   - Copy every event from the old Kafka to the cluster with a small script, keeping each record's key, value and
+     timestamp. ozen uses the record timestamp, and nothing uses offsets, so copying is safe.
+   - Compare the counts per event type.
+   - Point michaelserv's services at the cluster and start them.
+   - Keep the old Kafka and ZooKeeper volumes on michaelserv as the rollback.
+
+   The old ZooKeeper Kafka on the existing OCI VM holds only the pre-move copy. Back it up, then remove it before that VM
+   becomes node 2.
+6. **The second site.**
+   - Add an `oci/` compose (ozen, kis, boris, meitar, Caddy) and its `.env`.
+   - Add a deploy target in `deploy.sh`, through the bastion like the old OCI deploys.
+   - Change the load balancer's 443 listener to TCP, with the Micro's port 443 as its only backend. Allow 443 from the
+     load balancer's subnet to the Micro.
+   - Add the three DNS records, pointing at the load balancer, and remove `api`'s.
+   - Deploy, then check each service's health and a sign-in on the second site.
+7. **ozen says when it can't reach Partzoof.** A `/health` answer that fails when the producer can't reach the cluster
+   (for example when only the tunnel is down), so the app's switch has something to go on.
+8. **The app.** Both sites in `config.js`, and the switching logic. Release the web and Android after the second site
+   is live. Older apps keep using michaelserv only.
+9. **Drills:**
+   - Block michaelserv's internet: the app moves to the Micro, messages and pushes work, and nothing is lost when it
+     comes back.
+   - Stop one OCI broker: no visible effect.
+   - Stop both OCI brokers: sends fail with an error, history still shows.
+   - Cut only the tunnel: the app moves to the Micro.
+
+## Decisions
+
+- **Three brokers, two of them on OCI.** One home broker is the most home can add: a second one fails along with the
+  first.
+- **KRaft, set up fresh and filled by copying,** rather than migrating ZooKeeper in place. Nothing depends on offsets,
+  and a copy can be checked by counting, like the move on 2026-12-16.
+- **One site at a time per app, not per service.** A session, its key lookups and its subscription stay together, and
+  "which site am I on" has one answer.
+- **Hostnames `ozen2`, `boris2`, `kis2`.** Any names work; the app only needs to know both sets.
+- **No ingress on OCI hosts.** The load balancer is the only way in, and the tunnels are dialed from OCI to home.
+- **The load balancer passes TCP through** rather than terminating TLS, so certificates renew themselves in Caddy.
+
+## Later
+
+- **Photos on both sites:** ayin's files in storage both sites reach (for example OCI Object Storage, whose free tier
+  is 20 GB), or copied between the two ayins.
+- **One address per service,** with DNS failover in place of the app switching. GoDaddy has no health-checked DNS, so
+  this would mean moving DNS (for example to Cloudflare).
+- **Backups:** Kafka's three copies protect against a lost site, not against a bad event or a mistaken delete. Partzoof
+  still needs a backup of its own.
