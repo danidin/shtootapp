@@ -131,10 +131,13 @@ The change:
 - **Tokens:** every meitar keeps reading the whole log with a throwaway group, as now. Only the tokens come from this
   reader.
 - **Pushes:** a second consumer in one fixed group, `meitar-push`, sends the pushes. With one partition, Kafka gives it
-  to one meitar at a time. If that meitar dies or loses its connection, the other gets the partition within about
-  30 seconds.
-- **Sending:** that meitar sends from the group's committed offset, after its token reader has caught up. Nothing said
-  during the handover is skipped; at worst one push is sent twice.
+  to one meitar at a time. If that meitar stops (`docker stop`), the other takes over in about a second; if it crashes
+  or loses its connection, in about 30 seconds.
+- **Sending:** that meitar sends from the group's committed offset, committed after each push, and pushes a shtoot
+  only once its token reader has read past it (so a token registered just before is used). Nothing said during a
+  handover is skipped, and nothing is pushed twice unless meitar dies mid-push.
+- **Old news isn't pushed:** shtoots more than an hour old are skipped, so a meitar back from a long gap doesn't
+  flood phones.
 - **A side benefit:** shtoots said while meitar is restarting now get their push too.
 
 ## The app
@@ -166,8 +169,14 @@ The change:
    - With two nodes stopped, writes failed ("Not enough in-sync replicas"), as they should.
    - Once the nodes were back, all three had the same 3,002 events.
    - Each node used about 330 MB.
-4. **meitar's push group** (the change above). Test it locally with two meitars: one push per shtoot, and a handover
-   when one is killed. Deploy it to michaelserv; it still works with one broker.
+4. **meitar's push group** (the change above). Deploy it to michaelserv; it still works with one broker.
+   Tested locally (2026-12-31) with two meitars on the three-node cluster, Firebase replaced by a log of sends:
+   - Each shtoot was pushed once, by one meitar. History and a two-hour-old shtoot weren't pushed.
+   - A token registered right before a shtoot was used for it.
+   - Handover took 1.2 s after `docker stop` and 27 s after `kill -9`, with nothing lost.
+   - With both meitars down, the shtoots said meanwhile were pushed when one came back.
+   - Nothing went out twice. A first version did repeat pushes after a crash (offsets were saved every 5 s), so
+     offsets are now committed after each push.
 5. **The move.** A short planned stop, like 2026-12-16:
    - Stop michaelserv's services.
    - Copy every event from the old Kafka to the cluster with `partzoof/copy/copy-events.mjs`, which keeps each

@@ -82,46 +82,76 @@ const pushShtoot = async (shtoot: Shtoot) => {
   }
 };
 
+// A meitar on each site (see CLUSTER.md), so two jobs:
+// - Tokens: every meitar reads the whole topic on boot, with a group of its own, and keeps every token.
+// - Pushes: one consumer group shared by all meitars, so with one partition Kafka gives the shtoots to one meitar at a
+//   time, and to another when it leaves or stops answering. Pushes resume from the group's committed offset, so a
+//   handover skips nothing (at worst a push goes out twice). A brand-new group starts at the end.
+const PUSH_GROUP = 'meitar-push';
+// A meitar that comes back after a long gap doesn't push old news.
+const MAX_PUSH_AGE = 60 * 60 * 1000;
+
+// How far the token reader has got: every event before this offset is applied. A shtoot is pushed only once the
+// tokens registered before it are known.
+let tokensAt = -1;
+let tokensMoved: () => void = () => {};
+const tokensPast = async (offset: number) => {
+  while (tokensAt <= offset) await new Promise<void>(resolve => { tokensMoved = resolve; });
+};
+
+const parse = (key: string, valueStr: string) => {
+  try {
+    return JSON.parse(valueStr);
+  } catch (err) {
+    console.error(`[meitar] Failed to parse ${key} event:`, err, valueStr);
+    return null;
+  }
+};
+
 const start = async () => {
   initFcm();
   await producer.connect();
 
-  // Every boot replays the whole topic to rebuild the tokens, but pushes only shtoots past the end it had at boot.
-  // Shtoots said while meitar is down get no push.
-  const admin = kafka.admin();
-  await admin.connect();
-  const liveFrom = new Map<number, number>();
-  for (const { partition, high } of await admin.fetchTopicOffsets(topic)) liveFrom.set(partition, Number(high));
-  await admin.disconnect();
-
-  const consumer = kafka.consumer({
-    kafkaJS: { groupId: `meitar-${Math.random()}`, fromBeginning: true },
-  });
-  await consumer.connect();
-  await consumer.subscribe({ topic });
-  await consumer.run({
-    eachMessage: async ({ partition, message }) => {
+  const tokenReader = kafka.consumer({ kafkaJS: { groupId: `meitar-${Math.random()}`, fromBeginning: true } });
+  await tokenReader.connect();
+  await tokenReader.subscribe({ topic });
+  await tokenReader.run({
+    eachMessage: async ({ message }) => {
       const key = message.key?.toString();
       const valueStr = message.value?.toString();
-      if (!key || !valueStr) return;
-      let value: any;
-      try {
-        value = JSON.parse(valueStr);
-      } catch (err) {
-        console.error(`[meitar] Failed to parse ${key} event:`, err, valueStr);
-        return;
+      if (key === 'fcm-token-registered' || key === 'fcm-token-removed') {
+        const { email, token } = (valueStr && parse(key, valueStr)) ?? {};
+        if (key === 'fcm-token-registered' && email && token) addFcmToken(email, token);
+        if (key === 'fcm-token-removed' && token) removeFcmToken(email ?? null, token);
       }
-      const { email, token } = value ?? {};
-      if (key === 'fcm-token-registered') {
-        if (email && token) addFcmToken(email, token);
-      } else if (key === 'fcm-token-removed') {
-        if (token) removeFcmToken(email ?? null, token);
-      } else if (key === 'shtoot-said') {
-        if (Number(message.offset) < (liveFrom.get(partition) ?? 0)) return;
-        // Not awaited, so a slow FCM call doesn't hold up the next events.
-        pushShtoot(value).catch(err => console.error('[meitar] FCM push failed:', err));
-      }
+      tokensAt = Number(message.offset) + 1;
+      tokensMoved();
     },
+  });
+
+  // Commits after each push, not every few seconds: a meitar that dies right after a push would otherwise leave it to
+  // be pushed again by the one that takes over.
+  const pusher = kafka.consumer({ kafkaJS: { groupId: PUSH_GROUP, fromBeginning: false, autoCommit: false } });
+  await pusher.connect();
+  await pusher.subscribe({ topic });
+  await pusher.run({
+    eachMessage: async ({ partition, message }) => {
+      const shtoot = message.key?.toString() === 'shtoot-said' && message.value
+        && Date.now() - Number(message.timestamp) <= MAX_PUSH_AGE
+        && parse('shtoot-said', message.value.toString());
+      if (shtoot) {
+        await tokensPast(Number(message.offset));
+        await pushShtoot(shtoot).catch(err => console.error('[meitar] FCM push failed:', err));
+      }
+      await pusher.commitOffsets([{ topic, partition, offset: String(Number(message.offset) + 1) }]);
+    },
+  });
+
+  // docker stop: leave the push group at once, so the other meitar takes over now rather than after a timeout.
+  process.on('SIGTERM', async () => {
+    console.log('[meitar] Stopping.');
+    await Promise.allSettled([pusher.disconnect(), tokenReader.disconnect(), producer.disconnect()]);
+    process.exit(0);
   });
 
   console.log('[meitar] Listening for events.');
