@@ -2,7 +2,8 @@
 
 > Since 2026-12-16 push is sent by **meitar** (`meitar/`), not ozen: it consumes `shtoot-said` and `fcm-token-*` events
 > and holds the FCM tokens and the Firebase service account. ozen only turns `registerFcmToken` / `unregisterFcmToken`
-> into events. The ozen file references below are historical.
+> into events. The ozen file references below are historical. Registration is to move to meitar too: see
+> "Token registration moves to meitar" at the end.
 
 ## Context
 
@@ -208,3 +209,51 @@ End-to-end test (requires Firebase setup done):
 
 10. **Browser (peh) regression**:
     - Open the web app — confirm Web Crypto / IndexedDB path is unchanged (`peh/crypto.js` is untouched; the rewrite happens only in `sync-peh.js`).
+
+## Token registration moves to meitar
+
+Status (2026-12-31): plan, for after `CLUSTER.md` (or as part of its second site, which adds hostnames anyway).
+
+### Why
+
+- **ozen is the shtoots service.** Its `registerFcmToken` mutation does nothing about shtoots: it checks the session and
+  writes a `fcm-token-registered` event. Tokens are meitar's business.
+- **Nothing unregisters a token.** ozen has `unregisterFcmToken`, but no app calls it. After signing out, a phone stays
+  registered for that email until Firebase rejects the token (in practice, after an uninstall), so it still gets
+  "New message" notifications for an account that signed out. The text stays encrypted, but the notification shouldn't
+  be there.
+
+### Design
+
+- **meitar gets an HTTP port** (4400), like kis and ayin:
+  - `POST /fcm-token {token}` writes `fcm-token-registered {email, token}`.
+  - `DELETE /fcm-token {token}` writes `fcm-token-removed {email, token}`.
+
+  Both need a session whose email they use; anything else gets one generic 403 and bad bodies a 400. The token is
+  limited in length, like kis's fields.
+- **Sessions are checked like kis:** `auth.ts` copied from kis, with boris's signing keys from `signing-key-published`
+  events. meitar's token reader already reads every event, so it applies those too.
+- **The events don't change,** so the push side and anything else that reads them stay as they are.
+- **Public address:** `meitar.shtoot.net` on michaelserv (a Caddy block and a CNAME, like kis), and `meitar2.shtoot.net`
+  on the second site once it exists. `MEITAR_URL` goes in `peh/config.js`.
+- **The app** (`android/scripts/templates/native-bridge.js`):
+  - Sends its token to meitar instead of ozen, and keeps it in localStorage.
+  - On "Log Out", sends `DELETE` for that token before clearing the session (best effort: signing out never waits for
+    or depends on it).
+  - The web app has no FCM token, so it sends nothing.
+- **ozen keeps both mutations** for apps from before, like `/key` for apps from before kis. They're removed once no
+  older app is in use.
+
+### Steps
+
+1. **meitar's endpoints,** with `auth.ts`, a `/health`, and its port in the compose files. Test locally: register,
+   unregister, a push after each, and the 403 and 400 cases.
+2. **Deploy:** the Caddy block and `MEITAR_HOST` in `michaelserv/`, `meitar.shtoot.net` in DNS (yours), then deploy
+   michaelserv. Old apps are unaffected.
+3. **The app:** register with meitar, unregister on Log Out. Release Android.
+4. **Later:** remove ozen's mutations once no older app is in use.
+
+### Decisions
+
+- **meitar, not a new service:** it already owns the tokens and the Firebase account, and the events.
+- **Unregister on Log Out:** a signed-out phone gets no pushes for that account.
