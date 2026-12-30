@@ -222,6 +222,11 @@ Status (2026-12-31): plan, for after `CLUSTER.md` (or as part of its second site
   registered for that email until Firebase rejects the token (in practice, after an uninstall), so it still gets
   "New message" notifications for an account that signed out. The text stays encrypted, but the notification shouldn't
   be there.
+- **The app repeats itself on every start.** Of 9 events in the log during a two-message test (2026-12-31), 7 were
+  repeats: the app sends its FCM token every time it starts, unchanged (once it sent it twice within 2 ms), and
+  `initKeys` republishes the identity key (`key-created`) on every load. Its comment says the server may have lost its
+  in-memory map, but kis rebuilds from Partzoof. kis and meitar ignore repeats, but the log is kept forever (in 3
+  copies with `CLUSTER.md`), and every service rereads it on start.
 
 ### Design
 
@@ -240,7 +245,11 @@ Status (2026-12-31): plan, for after `CLUSTER.md` (or as part of its second site
   - Sends its token to meitar instead of ozen, and keeps it in localStorage.
   - On "Log Out", sends `DELETE` for that token before clearing the session (best effort: signing out never waits for
     or depends on it).
+  - Registers a token only when it differs from the last one registered for this email (kept in localStorage, and
+    cleared on Log Out), and finds out why registration fires twice.
   - The web app has no FCM token, so it sends nothing.
+- **The identity key** (kis's, but in the same release): `initKeys` publishes the key only when `GET /key/:email`
+  doesn't already return this exact key, as the app already does for device keys. Same for web and Android.
 - **ozen keeps both mutations** for apps from before, like `/key` for apps from before kis. They're removed once no
   older app is in use.
 
@@ -250,7 +259,9 @@ Status (2026-12-31): plan, for after `CLUSTER.md` (or as part of its second site
    unregister, a push after each, and the 403 and 400 cases.
 2. **Deploy:** the Caddy block and `MEITAR_HOST` in `michaelserv/`, `meitar.shtoot.net` in DNS (yours), then deploy
    michaelserv. Old apps are unaffected.
-3. **The app:** register with meitar, unregister on Log Out. Release Android.
+3. **The app:** register with meitar only when the token changed, unregister on Log Out, and publish the identity key
+   only when kis lacks it. Check that opening the app writes no events when nothing changed. Push the web, release
+   Android.
 4. **Later:** remove ozen's mutations once no older app is in use.
 
 ### Decisions
