@@ -1,6 +1,7 @@
 # Partzoof as a cluster, and a second site
 
-Status (2026-12-30): plan.
+Status (2026-12-31): steps 1 and 4 done. The tunnel joins the three OCI hosts, and Kafka nodes 2 and 3 run there
+(`./deploy.sh partzoof-node 2|3`). Waiting for michaelserv to join the tunnel (it needs sudo).
 
 ## Why
 
@@ -152,17 +153,29 @@ The change:
 
 ## Steps
 
-1. **The new A1 VM.** Create partzoof2 (1 OCPU, 6 GB, Ubuntu, about 50 GB boot disk) in the same private subnet as the
+1. **The new A1 VM** (done 2026-12-30, 10.0.1.216). Create partzoof2 (1 OCPU, 6 GB, Ubuntu, about 50 GB boot disk) in the same private subnet as the
    others, with no public IP, and install Docker.
 2. **WireGuard.**
    - Forward UDP 51820 to michaelserv on the home router.
    - Allow UDP 51820 inside the OCI subnet.
    - Install and configure the mesh on all four hosts, with the DNS re-resolve timer on the OCI ones.
    - Check that every pair can ping, and that the tunnels come back after michaelserv restarts.
+
+   Done for the OCI hosts (2026-12-31):
+   - Each host's key is in `/etc/wireguard/private.key` and its config in `/etc/wireguard/wg0.conf`; the firewall rules
+     are saved.
+   - Hosts and containers on each host reach every other host through the tunnel.
+   - partzoof2 came back with its tunnel after a reboot.
+   - The UDP 51820 rule is in `shtoot-private-security-list`, and the home router forwards UDP 51820 to michaelserv.
+   - Oracle's minimized image has no `ping` and no `reresolve-dns.sh` example, so the re-resolve timer will be a small
+     script of our own.
 3. **The cluster, empty.** `partzoof/cluster.yml` is one KRaft node (`cp-kafka:8.1.0`, Kafka 4.1), with the node ID and
    WireGuard IP from each host's `.env`; it replaces `partzoof/docker-compose.yml` at step 5. Services take a
    comma-separated `KAFKA_BROKER`. Then start it on the three hosts with no data, and create `shtootapp-events` with 3
    replicas and `min.insync.replicas` 2.
+   Nodes 2 and 3 run on partzoof and partzoof2 (2026-12-31), with Docker set to start after the tunnel at boot. They
+   form the controller majority, with node 2 leading, and use about 320 MB each. The topic is created once node 1
+   joins.
    Tested locally (2026-12-30), as three nodes on one Docker network:
    - 3,000 events copied from a ZooKeeper broker (`partzoof/copy`) matched record by record.
    - With the leader stopped, a write took 71 ms and kis saw it. kis restarted fine with that node still down.

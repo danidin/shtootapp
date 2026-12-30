@@ -131,7 +131,7 @@ ssh_vm() {
 }
 
 
-TARGET="${1:-all}"
+TARGET="${1:-}"
 
 # ozen and meitar both run on the ozen VM, each in its own folder and compose project.
 deploy_service() {
@@ -156,18 +156,31 @@ deploy_service() {
   echo "==> $name deployed."
 }
 
-deploy_partzoof() {
-  echo "==> Deploying partzoof..."
-  create_session "$PARTZOOF_IP" "partzoof"
-  open_tunnel "$SESSION_ID" "$PARTZOOF_IP"
+# A node of the Partzoof cluster on an OCI host (see CLUSTER.md): node 2 on partzoof, node 3 on partzoof2. Node 1 is
+# michaelserv's, deployed with it. Needs the host's WireGuard tunnel (10.66.0.<node>).
+deploy_partzoof_node() {
+  local node=$1 ip
+  case "$node" in
+    2) ip="$PARTZOOF_IP" ;;
+    3) ip="${PARTZOOF2_IP:?PARTZOOF2_IP not set in hosts.conf}" ;;
+    *) echo "Usage: $0 partzoof-node <2|3>" >&2; exit 1 ;;
+  esac
+  echo "==> Deploying Partzoof node $node..."
+  create_session "$ip" "partzoof-node-$node"
+  open_tunnel "$SESSION_ID" "$ip"
 
-  ssh_vm "mkdir -p ~/partzoof"
+  ssh_vm "mkdir -p ~/partzoof-node"
   scp -i "$SSH_KEY" -o StrictHostKeyChecking=no -P "$TUNNEL_PORT" \
-    "$SCRIPT_DIR/partzoof/docker-compose.yml" "$REMOTE_USER@localhost:~/partzoof/docker-compose.yml"
-  ssh_vm "cd ~/partzoof && sudo docker compose stop && sudo docker compose up -d"
+    "$SCRIPT_DIR/partzoof/cluster.yml" "$REMOTE_USER@localhost:~/partzoof-node/cluster.yml"
+  # Kafka listens on the tunnel's IP, so Docker starts after the tunnel at boot.
+  ssh_vm "printf 'PARTZOOF_NODE_ID=$node\nPARTZOOF_NODE_IP=10.66.0.$node\nPARTZOOF_HEAP=-Xms512m -Xmx2g\n' > ~/partzoof-node/.env \
+    && sudo mkdir -p /etc/systemd/system/docker.service.d \
+    && printf '[Unit]\nAfter=wg-quick@wg0.service\nWants=wg-quick@wg0.service\n' | sudo tee /etc/systemd/system/docker.service.d/wireguard.conf >/dev/null \
+    && sudo systemctl daemon-reload \
+    && cd ~/partzoof-node && sudo docker compose -f cluster.yml up -d kafka"
 
   close_tunnel
-  echo "==> partzoof deployed."
+  echo "==> Partzoof node $node deployed."
 }
 
 # Single box running partzoof + ozen + meitar + boris + ayin + kis + Caddy (see michaelserv/docker-compose.yml)
@@ -194,11 +207,10 @@ deploy_michaelserv() {
 case "$TARGET" in
   ozen)        require_oci && deploy_service ozen ;;
   meitar)      require_oci && deploy_service meitar ;;
-  partzoof)    require_oci && deploy_partzoof ;;
-  all)         require_oci && deploy_partzoof && deploy_service ozen && deploy_service meitar ;;
+  partzoof-node) require_oci && deploy_partzoof_node "${2:-}" ;;
   michaelserv) deploy_michaelserv ;;
   *)
-    echo "Usage: $0 [ozen|meitar|partzoof|all|michaelserv]"
+    echo "Usage: $0 [ozen|meitar|partzoof-node <2|3>|michaelserv]"
     exit 1
     ;;
 esac
