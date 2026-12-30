@@ -10,7 +10,7 @@ Real-time messaging/social communication application with a decentralized archit
 | **boris** | Sign-in service: trades a Google ID token for a session token signed with its private key, and announces the public key on Kafka so other services can check sessions (see `AUTH.md`) |
 | **ayin** | Media service: stores each shtoot's photo on disk by its SHA-256 and serves it to the members of the space it was posted in (see `MEDIA.md`) |
 | **kis** | Keys service: serves each user's identity key (`key-created`) and their devices' signed encryption keys (`device-key-published`), and publishes new ones (see `FORWARD.md`) |
-| **meitar** | Notifications service: consumes `shtoot-said` and `fcm-token-*` events from Kafka and sends FCM push notifications |
+| **meitar** | Notifications service: consumes `shtoot-said` and `fcm-token-*` events from Kafka and sends FCM push notifications; takes the app's token registrations at `POST`/`DELETE /fcm-token` (see `FCM.md`) |
 | **regesh** | Text → emoji model, trained in Python (`regesh/train.py`) and run on the device by `peh/emoji.js`, so encrypted messages get emojis too |
 | **peh** | Frontend built with vanilla Web Components - handles messaging UI, notifications, and real-time updates |
 | **ozen-gateway** | Nginx reverse proxy with SSL/TLS |

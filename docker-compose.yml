@@ -99,6 +99,9 @@ services:
     container_name: meitar
     environment:
       - KAFKA_BROKER=kafka:9092
+      - MEITAR_PORT=4400
+    ports:
+      - "4400:4400"
     depends_on:
       - kafka
 

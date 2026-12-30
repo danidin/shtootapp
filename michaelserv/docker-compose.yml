@@ -29,6 +29,7 @@ services:
       - "BORIS_HOST=${BORIS_HOST:?BORIS_HOST missing, set it in michaelserv/.env}"
       - "AYIN_HOST=${AYIN_HOST:?AYIN_HOST missing, set it in michaelserv/.env}"
       - "KIS_HOST=${KIS_HOST:?KIS_HOST missing, set it in michaelserv/.env}"
+      - "MEITAR_HOST=${MEITAR_HOST:?MEITAR_HOST missing, set it in michaelserv/.env}"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

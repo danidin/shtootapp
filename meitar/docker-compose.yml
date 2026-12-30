@@ -8,5 +8,6 @@ services:
     environment:
       - KAFKA_BROKER=10.0.1.13:9092
       - FIREBASE_SERVICE_ACCOUNT_PATH=/secrets/firebase-sa.json
+      - MEITAR_PORT=4400
     volumes:
       - ./shtootapp-firebase-adminsdk-fbsvc-e2602d4006.json:/secrets/firebase-sa.json:ro

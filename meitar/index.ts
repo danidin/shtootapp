@@ -1,6 +1,11 @@
-// meitar: the notifications service. Consumes Partzoof events and sends FCM push notifications.
+// meitar: the notifications service. Consumes Partzoof events and sends FCM push notifications, and takes the app's
+// FCM token registrations (see FCM.md).
+import express from 'express';
 import confluentKafka from '@confluentinc/kafka-javascript';
 import { initFcm, isFcmReady, sendToTokens } from './fcm.js';
+import { addSigningKey, verifySession, bearerToken } from './auth.js';
+
+const PORT = Number(process.env.MEITAR_PORT || 4400);
 
 const { Kafka } = confluentKafka.KafkaJS;
 
@@ -94,9 +99,14 @@ const MAX_PUSH_AGE = 60 * 60 * 1000;
 // How far the token reader has got: every event before this offset is applied. A shtoot is pushed only once the
 // tokens registered before it are known.
 let tokensAt = -1;
-let tokensMoved: () => void = () => {};
+let waiting: (() => void)[] = [];
+const tokensMoved = () => {
+  const woken = waiting;
+  waiting = [];
+  woken.forEach(resolve => resolve());
+};
 const tokensPast = async (offset: number) => {
-  while (tokensAt <= offset) await new Promise<void>(resolve => { tokensMoved = resolve; });
+  while (tokensAt <= offset) await new Promise<void>(resolve => waiting.push(resolve));
 };
 
 const parse = (key: string, valueStr: string) => {
@@ -112,6 +122,13 @@ const start = async () => {
   initFcm();
   await producer.connect();
 
+  // Registrations are taken once the token reader has read what was in the topic at boot, so boris's signing keys
+  // are known.
+  const admin = kafka.admin();
+  await admin.connect();
+  const bootEnd = Number((await admin.fetchTopicOffsets(topic))[0]?.high ?? 0);
+  await admin.disconnect();
+
   const tokenReader = kafka.consumer({ kafkaJS: { groupId: `meitar-${Math.random()}`, fromBeginning: true } });
   await tokenReader.connect();
   await tokenReader.subscribe({ topic });
@@ -123,6 +140,9 @@ const start = async () => {
         const { email, token } = (valueStr && parse(key, valueStr)) ?? {};
         if (key === 'fcm-token-registered' && email && token) addFcmToken(email, token);
         if (key === 'fcm-token-removed' && token) removeFcmToken(email ?? null, token);
+      } else if (key === 'signing-key-published') {
+        const value = valueStr && parse(key, valueStr);
+        if (value?.kid && value?.publicKey) addSigningKey(value.kid, value.publicKey);
       }
       tokensAt = Number(message.offset) + 1;
       tokensMoved();
@@ -155,6 +175,56 @@ const start = async () => {
   });
 
   console.log('[meitar] Listening for events.');
+
+  if (bootEnd > 0) await tokensPast(bootEnd - 1);
+  serve();
+};
+
+const isToken = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 1024;
+
+// POST /fcm-token {token} registers this device's token for the session's user; DELETE /fcm-token {token} (on Log
+// Out) removes it. Both only send the event: tokens change when it comes back from Partzoof, like everything else.
+const serve = () => {
+  const app = express();
+  app.use((req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'POST, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    if (req.method === 'OPTIONS') {
+      res.sendStatus(204);
+      return;
+    }
+    next();
+  });
+  app.use(express.json({ limit: '4kb' }));
+
+  app.get('/health', (_req, res) => {
+    res.status(200).send('OK');
+  });
+
+  for (const [method, key] of [['post', 'fcm-token-registered'], ['delete', 'fcm-token-removed']] as const) {
+    app[method]('/fcm-token', async (req, res) => {
+      const { token } = req.body ?? {};
+      if (!isToken(token)) {
+        res.status(400).json({ error: 'token required' });
+        return;
+      }
+      const user = await verifySession(bearerToken(req.headers.authorization));
+      if (!user) {
+        res.status(403).json({ error: 'forbidden' });
+        return;
+      }
+      await producer.send({ topic, messages: [{ key, value: JSON.stringify({ email: user.email, token }) }] });
+      res.json({ ok: true });
+    });
+  }
+
+  // Bad JSON and other body errors.
+  app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    res.status(err?.status === 413 ? 413 : 400).json({ error: err?.status === 413 ? 'too large' : 'bad request' });
+  });
+
+  app.listen(PORT, () => console.log(`[meitar] Taking FCM tokens on ${PORT}.`));
 };
 
 start();

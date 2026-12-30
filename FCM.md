@@ -257,6 +257,14 @@ Status (2026-12-31): plan, for after `CLUSTER.md` (or as part of its second site
 
 1. **meitar's endpoints,** with `auth.ts`, a `/health`, and its port in the compose files. Test locally: register,
    unregister, a push after each, and the 403 and 400 cases.
+   Built 2026-12-31. meitar takes registrations only once it has read the topic as it was at boot, so boris's signing
+   keys are known. Tested locally with boris on the three-node cluster and Firebase replaced by a log of sends:
+   - Refused: no session or a bad signature (403); no token, bad JSON or a token over 1 KB (400); a body over 4 KB
+     (413).
+   - After `POST`, the next shtoot was pushed to the token. After `DELETE`, the next one went nowhere.
+   - Another user's `DELETE` of the token removed nothing: the event carries the session's email, and removal is per
+     email.
+   - A restarted meitar accepted a session signed with a key announced before it started.
 2. **Deploy:** the Caddy block and `MEITAR_HOST` in `michaelserv/`, `meitar.shtoot.net` in DNS (yours), then deploy
    michaelserv. Old apps are unaffected.
 3. **The app:** register with meitar only when the token changed, unregister on Log Out, and publish the identity key

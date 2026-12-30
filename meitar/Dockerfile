@@ -13,5 +13,6 @@ COPY package.json package-lock.json* ./
 RUN npm ci --omit=dev
 COPY --from=meitar-build /app/dist ./dist
 USER node
+EXPOSE 4400
 
 CMD ["node", "dist/index.js"]

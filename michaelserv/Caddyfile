@@ -41,3 +41,13 @@
 	}
 	reverse_proxy kis:4300
 }
+
+# FCM token registration (see FCM.md).
+{$MEITAR_HOST} {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	reverse_proxy meitar:4400
+}
