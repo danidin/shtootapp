@@ -1,0 +1,9 @@
+{
+  "name": "partzoof-copy",
+  "private": true,
+  "type": "module",
+  "description": "Copies shtootapp-events from the old broker to the cluster (CLUSTER.md step 5)",
+  "dependencies": {
+    "@confluentinc/kafka-javascript": "^1.11.0"
+  }
+}

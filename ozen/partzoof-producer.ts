@@ -6,7 +6,7 @@ const { Kafka } = confluentKafka.KafkaJS;
 const kafka = new Kafka({
   kafkaJS: {
     clientId: 'ozen-producer',
-    brokers: [process.env.KAFKA_BROKER || ''],
+    brokers: (process.env.KAFKA_BROKER || '').split(','), // one broker, or a comma-separated list (see CLUSTER.md)
     retry: {
       initialRetryTime: 300,
       retries: 50

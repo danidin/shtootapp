@@ -1,0 +1,51 @@
+# One node of the Partzoof cluster (see CLUSTER.md): michaelserv is node 1, partzoof node 2, partzoof2 node 3. Each is
+# both a broker and a KRaft controller, reached by its WireGuard IP only. A host sets which node it is in its .env:
+#   PARTZOOF_NODE_ID=1
+#   PARTZOOF_NODE_IP=10.66.0.1
+# Replaces docker-compose.yml (one broker with ZooKeeper) at CLUSTER.md step 5.
+services:
+  kafka:
+    image: confluentinc/cp-kafka:8.1.0
+    restart: unless-stopped
+    # Listens on the host's WireGuard IP directly: the address other nodes and every service use.
+    network_mode: host
+    environment:
+      CLUSTER_ID: CgDo6XevQz6dTQAkmpuhmw
+      KAFKA_NODE_ID: ${PARTZOOF_NODE_ID:?PARTZOOF_NODE_ID missing, set it in .env}
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@10.66.0.1:9093,2@10.66.0.2:9093,3@10.66.0.3:9093
+      KAFKA_LISTENERS: BROKER://${PARTZOOF_NODE_IP:?PARTZOOF_NODE_IP missing, set it in .env}:9092,CONTROLLER://${PARTZOOF_NODE_IP}:9093
+      KAFKA_ADVERTISED_LISTENERS: BROKER://${PARTZOOF_NODE_IP}:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: BROKER:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: BROKER
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # Every event on all three nodes; a write counts once two have it, so any one node can be down.
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+      KAFKA_MIN_INSYNC_REPLICAS: 2
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+      KAFKA_UNCLEAN_LEADER_ELECTION_ENABLE: "false"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_RETENTION_MS: -1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      # michaelserv has about 1–1.5 GB for Kafka.
+      KAFKA_HEAP_OPTS: ${PARTZOOF_HEAP:--Xms256m -Xmx512m}
+    volumes:
+      - kafka-cluster-data:/var/lib/kafka/data
+
+  # Run once, from any one node, after all three are up:
+  #   docker compose -f cluster.yml run --rm create-topic
+  create-topic:
+    image: confluentinc/cp-kafka:8.1.0
+    network_mode: host
+    profiles: [setup]
+    entrypoint: ["kafka-topics", "--create", "--if-not-exists", "--topic", "shtootapp-events",
+      "--bootstrap-server", "${PARTZOOF_NODE_IP}:9092",
+      # One partition on nodes 1, 2, 3: node 1 (michaelserv) is the preferred leader, so michaelserv's services write
+      # and read locally when it's up. Kafka moves leadership back to it a few minutes after it returns.
+      "--replica-assignment", "1:2:3", "--config", "min.insync.replicas=2"]
+
+volumes:
+  # Not kafka-data: on michaelserv that's still the old broker's, kept for rollback at the move.
+  kafka-cluster-data:

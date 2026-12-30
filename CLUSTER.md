@@ -63,6 +63,12 @@ It keeps to the principles in `MICHAELSERV.md`:
   - Replication factor 3, `min.insync.replicas` 2: a write counts once 2 of the 3 brokers have it.
   - Producers send with `acks=all`.
   - Unclean leader election stays off, so a broker that fell behind can never become leader and drop acked events.
+- **Node 1 (michaelserv) is the preferred leader.** A client talks to the partition's leader wherever it is, so with the
+  leader in OCI, michaelserv's services would write and read through the tunnel. Kafka moves leadership back to node 1
+  a few minutes after it returns (on by default). Writes still wait for one OCI node either way: that copy is the point.
+- **Reading from the nearest copy** (follower fetching, by labeling each node and service `home` or `oci`) would let
+  the Micro's services read from OCI instead of from michaelserv. Not done: first measure the round trip once the
+  tunnel is up.
 - **`__consumer_offsets` also gets 3 replicas.** meitar's sending group (below) is the first thing to rely on committed
   offsets.
 - **Each node listens only on its WireGuard IP**, and advertises that IP. Services list all three brokers in
@@ -150,16 +156,23 @@ The change:
    - Allow UDP 51820 inside the OCI subnet.
    - Install and configure the mesh on all four hosts, with the DNS re-resolve timer on the OCI ones.
    - Check that every pair can ping, and that the tunnels come back after michaelserv restarts.
-3. **The cluster, empty.** Rewrite `partzoof/docker-compose.yml` as one KRaft node, with the node ID and WireGuard IP
-   from each host's `.env`. Try it first locally, as three nodes on one machine: kill nodes, write and read through it.
-   Then start it on the three hosts with no data, and create `shtootapp-events` with 3 replicas and `min.insync.replicas`
-   2.
+3. **The cluster, empty.** `partzoof/cluster.yml` is one KRaft node (`cp-kafka:8.1.0`, Kafka 4.1), with the node ID and
+   WireGuard IP from each host's `.env`; it replaces `partzoof/docker-compose.yml` at step 5. Services take a
+   comma-separated `KAFKA_BROKER`. Then start it on the three hosts with no data, and create `shtootapp-events` with 3
+   replicas and `min.insync.replicas` 2.
+   Tested locally (2026-12-30), as three nodes on one Docker network:
+   - 3,000 events copied from a ZooKeeper broker (`partzoof/copy`) matched record by record.
+   - With the leader stopped, a write took 71 ms and kis saw it. kis restarted fine with that node still down.
+   - With two nodes stopped, writes failed ("Not enough in-sync replicas"), as they should.
+   - Once the nodes were back, all three had the same 3,002 events.
+   - Each node used about 330 MB.
 4. **meitar's push group** (the change above). Test it locally with two meitars: one push per shtoot, and a handover
    when one is killed. Deploy it to michaelserv; it still works with one broker.
 5. **The move.** A short planned stop, like 2026-12-16:
    - Stop michaelserv's services.
-   - Copy every event from the old Kafka to the cluster with a small script, keeping each record's key, value and
-     timestamp. ozen uses the record timestamp, and nothing uses offsets, so copying is safe.
+   - Copy every event from the old Kafka to the cluster with `partzoof/copy/copy-events.mjs`, which keeps each
+     record's key, value and timestamp, then reads the cluster back and checks every record. ozen uses the record
+     timestamp, and nothing uses offsets, so copying is safe.
    - Compare the counts per event type.
    - Point michaelserv's services at the cluster and start them.
    - Keep the old Kafka and ZooKeeper volumes on michaelserv as the rollback.
@@ -197,6 +210,14 @@ The change:
 - **The load balancer passes TCP through** rather than terminating TLS, so certificates renew themselves in Caddy.
 
 ## Later
+
+- **A third site,** the only way no single site's outage stops writes. With two sites one always holds the majority;
+  here it's OCI, so an OCI outage, account trouble or a broken tunnel stops sends everywhere (history still shows),
+  where today OCI doesn't matter. The third node would be somewhere sharing nothing with home or OCI, for example a
+  Raspberry Pi (4 GB, with an SSD) at another home, dialing into the tunnel like the OCI hosts. Then OCI keeps one node
+  (partzoof) and partzoof2 goes.
+- **Monitoring** the tunnel and the cluster, with an alert when a node drops out of the in-sync replicas: a broken
+  tunnel is the likeliest of those outages, and the one in our hands.
 
 - **Photos on both sites:** ayin's files in storage both sites reach (for example OCI Object Storage, whose free tier
   is 20 GB), or copied between the two ayins.

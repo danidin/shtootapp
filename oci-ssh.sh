@@ -8,8 +8,8 @@ BASTION_KEY="$HOME/.ssh/bastion-key"
 REMOTE_USER="ubuntu"
 
 if [[ $# -lt 1 ]]; then
-  echo "Usage: $0 <instance>" >&2
-  echo "  Instances: ozen, partzoof" >&2
+  echo "Usage: $0 <instance> [command]" >&2
+  echo "  Instances: ozen, partzoof, partzoof2" >&2
   exit 1
 fi
 
@@ -22,8 +22,9 @@ BASTION_HOST="host.bastion.${OCI_REGION}.oci.oraclecloud.com"
 case "$1" in
   ozen)     TARGET_IP="$OZEN_IP" ;;
   partzoof) TARGET_IP="$PARTZOOF_IP" ;;
+  partzoof2) TARGET_IP="$PARTZOOF2_IP" ;;
   *)
-    echo "Unknown instance: $1 (valid: ozen, partzoof)" >&2
+    echo "Unknown instance: $1 (valid: ozen, partzoof, partzoof2)" >&2
     exit 1
     ;;
 esac
@@ -72,7 +73,7 @@ TUNNEL_PID=$(pgrep -n -f "ssh.*${TUNNEL_PORT}:${TARGET_IP}:22")
 
 echo "Waiting for tunnel to be ready..." >&2
 i=0
-while ! ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no -o BatchMode=yes \
+while ! ssh -n -i "$SSH_KEY" -o StrictHostKeyChecking=no -o BatchMode=yes \
     -o ConnectTimeout=3 -p "$TUNNEL_PORT" "$REMOTE_USER@localhost" true 2>/dev/null; do
   sleep 1
   i=$((i+1))
@@ -82,9 +83,10 @@ while ! ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no -o BatchMode=yes \
   fi
 done
 
-echo "Connected. Type 'exit' to close the session." >&2
+# With a command, runs it and returns its exit status; without, an interactive shell.
+[[ $# -gt 1 ]] || echo "Connected. Type 'exit' to close the session." >&2
 ssh \
   -i "$SSH_KEY" \
   -o StrictHostKeyChecking=no \
   -p "$TUNNEL_PORT" \
-  "$REMOTE_USER@localhost"
+  "$REMOTE_USER@localhost" "${@:2}"
