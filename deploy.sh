@@ -164,10 +164,6 @@ deploy_oci() {
       (umask 077 && echo "BORIS_SIGNING_KEY=$(openssl genpkey -algorithm ed25519 | grep -v -- ----- | tr -d "\n")" > ~/boris-signing.env)
     fi
     cp ~/boris-signing.env ~/shtoot/oci/boris.env
-    # The single-service deploys from before the move, stopped since 2026-12-16.
-    for d in ozen meitar; do
-      if [ -d ~/$d ]; then (cd ~/$d && sudo docker compose down --rmi local) && rm -rf ~/$d; fi
-    done
     cd ~/shtoot/oci
     # One at a time, to fit in memory.
     for s in ozen boris kis meitar; do sudo docker compose build -q $s; done

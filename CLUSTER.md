@@ -1,7 +1,8 @@
 # Partzoof as a cluster, and a second site
 
-Status (2026-12-31): steps 1–5 done, 7 and 8 released, 6 prepared. Partzoof is the three-node cluster, and michaelserv's
-services run on it. Next: the second site (step 6).
+Status (2026-12-31): steps 1–8 done. Partzoof is the three-node cluster. michaelserv is the first site and the OCI
+Micro the second, and the app moves between them. Next: the drills (step 9), and deleting the load balancer's old
+certificates.
 
 ## Why
 
@@ -290,6 +291,19 @@ The change:
    5. Check each `/health` on the second site, and a sign-in there.
    6. Delete the load balancer's certificates (`api.shtoot.net`, `api2`, `api-shtoot-net-2026-10`,
       `cert_ls_2025-1007-1410`).
+
+   Going live, 2026-12-31:
+   - Step 1: deployed in about 7 minutes. The old deploys were removed, and the loop that removed them is gone from
+     `deploy_oci`. All four services answer `/health` (so ozen reaches Partzoof), and boris announced its own key. The
+     Micro uses 390 MB of its 952 MB, plus 193 MB of swap.
+   - Steps 2 and 3: done through the OCI API. The load balancer passes TCP 443 to `10.0.1.66:443`, and its TCP health
+     check passes. A TLS connection through it reaches Caddy on the Micro. The security list allows 443 from
+     `10.0.0.0/24`, and the 4000 rules are gone.
+   - Step 4: the four records point at the load balancer, and `api` is gone. Caddy on the Micro got Let's Encrypt
+     certificates for all four names within minutes.
+   - Step 5: all four `/health` answers are 200 over HTTPS. kis2 serves the same keys as kis, and ozen2 refuses requests
+     without a session. A sign-in on the web with the site set to 2 went to boris2 and worked. The app then moved back
+     to michaelserv by itself, and the session from boris2 kept working there.
 7. **ozen says when it can't reach Partzoof.** A `/health` answer that fails when the producer can't reach the cluster
    (for example when only the tunnel is down), so the app's switch has something to go on.
    Built 2026-12-31: ozen asks the partition's leader for the log's end every 10 s, and `/health` answers 503 once that
