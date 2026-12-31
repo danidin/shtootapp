@@ -1,4 +1,4 @@
-import { PSS, makeSig, signDeviceKeyWith, newExportCode, normalizeExportCode } from './identity.js';
+import { PSS, makeSig, signDeviceKeyWith, newExportCode, normalizeExportCode, fetchKey } from './identity.js';
 import { keyIdOf } from './envelope.js';
 
 const DB_NAME = 'shtoot-crypto';
@@ -57,15 +57,14 @@ export async function getStoredKeys(userID) {
   return dbGet(db, keyId(userID));
 }
 
-// Publishes the existing key to the server. Returns null if no key exists yet.
+// The stored key, published if kis doesn't have it. Returns null if no key exists yet.
 export async function initKeys(userID, keysUrl) {
   const db = await openDb();
   const stored = await dbGet(db, keyId(userID));
   if (!stored) return null;
-
-  // (Re-)publish public key — server may have restarted and lost in-memory map
-  await publishPublicKey(userID, keysUrl, stored.publicKeyB64);
-
+  // Only when kis doesn't already have this key: every load (each space switch is one) would otherwise add the
+  // same key-created event to Partzoof (see FCM.md).
+  if (await fetchKey(keysUrl, userID) !== stored.publicKeyB64) await publishPublicKey(userID, keysUrl, stored.publicKeyB64);
   return stored;
 }
 

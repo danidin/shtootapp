@@ -15,8 +15,7 @@
  * branch matters here.
  */
 
-import { gql } from './gql.js';
-import { GRAPHQL_URL } from './config.js';
+import { MEITAR_URL } from './config.js';
 
 const Plugins = (window.Capacitor && window.Capacitor.Plugins) || {};
 const LocalNotifications = Plugins.LocalNotifications || null;
@@ -64,26 +63,45 @@ if (ShtootBridge) {
 }
 
 // FCM push registration: on launch, ask for permission, register with FCM, then
-// forward the token to ozen so it can target this device. The same WebSocket
-// flow continues to drive in-app updates; FCM only fires when the WebView is
-// suspended or killed and a message arrives.
+// give the token to meitar so it can target this device (see FCM.md). The same
+// WebSocket flow continues to drive in-app updates; FCM only fires when the
+// WebView is suspended or killed and a message arrives.
 if (PushNotifications) {
-  // ?dev=true uses localhost (only useful with `cleartext: true` in
-  // capacitor.config.json on an emulator).
-  const apiUrl = GRAPHQL_URL;
-
-  const sendTokenToOzen = async (token) => {
-    const jwt = localStorage.getItem('jwt');
-    if (!jwt) return;
+  const emailOf = (jwt) => {
     try {
-      await gql(apiUrl, jwt,
-        'mutation($token: String!) { registerFcmToken(token: $token) }',
-        { token });
-    } catch (_) {}
+      return JSON.parse(atob(jwt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).email || null;
+    } catch (_) {
+      return null;
+    }
+  };
+
+  // Sent only when the token or the user changed since the last time it was sent: every launch and every space
+  // switch loads this page again, and the plugin reports one token twice at once. Log Out (shtoot-user.js) takes
+  // 'fcm-token' back from meitar and forgets 'fcm-token-sent'.
+  const sendToken = async (token) => {
+    const jwt = localStorage.getItem('jwt');
+    const email = jwt && emailOf(jwt);
+    if (!email) return;
+    localStorage.setItem('fcm-token', token);
+    const sent = `${email} ${token}`;
+    if (localStorage.getItem('fcm-token-sent') === sent) return;
+    // Marked before the request, so the second report finds it.
+    localStorage.setItem('fcm-token-sent', sent);
+    try {
+      const res = await fetch(`${MEITAR_URL}/fcm-token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${jwt}` },
+        body: JSON.stringify({ token }),
+      });
+      if (!res.ok) throw new Error(`meitar answered ${res.status}`);
+    } catch (_) {
+      // Sent again on the next load.
+      if (localStorage.getItem('fcm-token-sent') === sent) localStorage.removeItem('fcm-token-sent');
+    }
   };
 
   PushNotifications.addListener('registration', (t) => {
-    if (t && t.value) sendTokenToOzen(t.value);
+    if (t && t.value) sendToken(t.value);
   });
   PushNotifications.addListener('registrationError', (err) => {
     console.error('PushNotifications registration error', err);

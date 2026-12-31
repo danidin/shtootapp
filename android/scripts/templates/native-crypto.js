@@ -18,7 +18,7 @@
  *     fingerprinting / publishing.
  */
 
-import { makeSig, signDeviceKeyWith, newExportCode, normalizeExportCode } from './identity.js';
+import { makeSig, signDeviceKeyWith, newExportCode, normalizeExportCode, fetchKey } from './identity.js';
 
 const Plugins = window.Capacitor && window.Capacitor.Plugins;
 const ShtootCrypto = Plugins && Plugins.ShtootCrypto;
@@ -73,7 +73,8 @@ export async function initKeys(userID, keysUrl) {
   if (!ShtootCrypto) return null;
   const stored = await getStoredKeys(userID);
   if (!stored) return null;
-  await publishPublicKey(userID, keysUrl, stored.publicKeyB64);
+  // Only when kis doesn't already have this key (see peh/crypto.js).
+  if (await fetchKey(keysUrl, userID) !== stored.publicKeyB64) await publishPublicKey(userID, keysUrl, stored.publicKeyB64);
   return stored;
 }
 

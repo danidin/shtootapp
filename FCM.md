@@ -270,6 +270,14 @@ Status (2026-12-31): plan, for after `CLUSTER.md` (or as part of its second site
 3. **The app:** register with meitar only when the token changed, unregister on Log Out, and publish the identity key
    only when kis lacks it. Check that opening the app writes no events when nothing changed. Push the web, release
    Android.
+   Built 2026-12-31. Every space switch reloads the page, so the repeats came from each switch too, not only each
+   start. The token was sent twice at once because the push plugin reports it both when asked and from Firebase's
+   new-token callback. Tested locally, with Android's web files in headless Chrome and a fake push plugin reporting
+   the token twice:
+   - Web: creating the key wrote one `key-created`; four more loads and space switches wrote none.
+   - A key kis lacked (its first publish failed) was published on the next load, once.
+   - Android: the first launch registered once; two more launches, none; a new token, once.
+   - Log Out sent `fcm-token-removed` and went to the sign-in page; signing in again registered again.
 4. **Later:** remove ozen's mutations once no older app is in use.
 
 ### Decisions

@@ -1,5 +1,5 @@
 import { getStoredKeys, exportKeyBundle, importKeyBundle, createNewKey, initKeys } from './crypto.js';
-import { KEYS_URL } from './config.js';
+import { KEYS_URL, MEITAR_URL } from './config.js';
 import { fetchKey, knownKeys, normalizeSpace, rememberKey, verificationCode } from './identity.js';
 
 class ShtootUser extends HTMLElement {
@@ -228,7 +228,22 @@ class ShtootUser extends HTMLElement {
   }
 
   connectedCallback() {
-    this.shadowRoot.getElementById('logout').onclick = () => {
+    this.shadowRoot.getElementById('logout').onclick = async () => {
+      // On Android, take this phone's push token back from meitar, so a signed-out phone gets no notifications for
+      // this account (see FCM.md). Best effort, and never more than two seconds: signing out doesn't depend on it.
+      const token = localStorage.getItem('fcm-token');
+      const jwt = localStorage.getItem('jwt');
+      if (token && jwt) {
+        await Promise.race([
+          fetch(`${MEITAR_URL}/fcm-token`, {
+            method: 'DELETE',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${jwt}` },
+            body: JSON.stringify({ token }),
+          }).catch(() => {}),
+          new Promise(resolve => setTimeout(resolve, 2000)),
+        ]);
+      }
+      localStorage.removeItem('fcm-token-sent');
       localStorage.setItem('jwt', '');
       window.location = '/peh/login';
     };
