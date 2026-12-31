@@ -226,16 +226,12 @@ tar_michaelserv() {
 }
 UNPACK_MICHAELSERV="cd ~/shtoot && rm -rf $MICHAELSERV_DIRS && tar -xzf - -C ~/shtoot"
 
-# Before the move, the old Kafka still holds every event: the services must not start on the cluster.
-NOT_BEFORE_MOVE='if docker ps --format "{{.Names}}" | grep -qx michaelserv-kafka-1; then
-    echo "The old Kafka is still here: run ./deploy.sh move first (CLUSTER.md step 5)." >&2; exit 1; fi'
-
 # michaelserv: ozen + meitar + boris + ayin + kis + Caddy (see michaelserv/docker-compose.yml).
 deploy_michaelserv() {
   require_michaelserv
   echo "==> Deploying michaelserv..."
   # Caddy is restarted because the Caddyfile is re-copied: the running container would keep the old file.
-  tar_michaelserv | ssh_michaelserv "set -e; $NOT_BEFORE_MOVE
+  tar_michaelserv | ssh_michaelserv "set -e
     mkdir -p ~/shtoot && $UNPACK_MICHAELSERV
     cd ~/shtoot/michaelserv && docker compose up -d --build && docker compose restart caddy"
   echo "==> michaelserv deployed."
@@ -263,44 +259,12 @@ deploy_michaelserv_node() {
   echo "==> Partzoof node 1 deployed."
 }
 
-# The move to the cluster (CLUSTER.md step 5), once, after `./deploy.sh partzoof-node 1`. Builds first, while Shtoot
-# still runs; then stops the services, copies every event from the old Kafka to the cluster and checks each one, and
-# starts the services on the cluster. If the copy fails, the services start again on the old Kafka, as they were.
-# The old Kafka and ZooKeeper are stopped but kept, as the rollback: ZooKeeper's state is in the container's anonymous
-# volumes, so removing the container would leave the old Kafka unable to start.
-deploy_move() {
-  require_michaelserv
-  echo "==> Moving michaelserv to the cluster..."
-  tar_michaelserv | ssh_michaelserv "set -e
-    docker ps --format '{{.Names}}' | grep -qx michaelserv-kafka-1 || { echo 'No old Kafka running: nothing to move.' >&2; exit 1; }
-    end=\$(cd ~/partzoof-node && docker compose -f cluster.yml exec -T kafka kafka-get-offsets --bootstrap-server 10.66.0.1:9092 --topic shtootapp-events </dev/null 2>/dev/null | cut -d: -f3)
-    [ \"\$end\" = 0 ] || { echo \"The cluster's topic isn't there or isn't empty (\${end:-missing}): run ./deploy.sh partzoof-node 1.\" >&2; exit 1; }
-    mkdir -p ~/shtoot && $UNPACK_MICHAELSERV
-    cd ~/shtoot/michaelserv
-    docker compose build -q
-    copy() { docker run --rm --user \$(id -u):\$(id -g) -e HOME=/tmp --network michaelserv_default \\
-      -v ~/shtoot/partzoof/copy:/copy -w /copy node:20-alpine \"\$@\"; }
-    copy npm ci --silent --no-audit --no-fund
-    echo '==> Stopping the services: Shtoot is down until they start again.'
-    docker compose stop ozen meitar boris kis ayin
-    if ! copy node copy-events.mjs kafka:29092 \$(grep ^PARTZOOF_BROKERS= .env | cut -d= -f2); then
-      echo '==> The copy failed: starting the services again on the old Kafka.' >&2
-      docker start ozen meitar boris kis ayin >/dev/null; exit 1
-    fi
-    docker compose up -d
-    docker stop michaelserv-kafka-1 michaelserv-zookeeper-1 >/dev/null
-    docker compose restart caddy
-    docker compose ps --format '{{.Service}} {{.Status}}'"
-  echo "==> Moved. Then remove deploy_move and NOT_BEFORE_MOVE from deploy.sh."
-}
-
 case "$TARGET" in
   oci)         require_oci && deploy_oci ;;
   partzoof-node) if [[ "${2:-}" != 1 ]]; then require_oci; fi; deploy_partzoof_node "${2:-}" ;;
   michaelserv) deploy_michaelserv ;;
-  move)        deploy_move ;;
   *)
-    echo "Usage: $0 [michaelserv|oci|partzoof-node <1|2|3>|move]"
+    echo "Usage: $0 [michaelserv|oci|partzoof-node <1|2|3>]"
     exit 1
     ;;
 esac

@@ -1,7 +1,7 @@
 # Partzoof as a cluster, and a second site
 
-Status (2026-12-31): steps 1, 2 and 4 done, 7 and 8 released, 6 prepared. The tunnel joins all four hosts, and Kafka
-nodes 2 and 3 run on OCI (`./deploy.sh partzoof-node 2|3`). Next: the move (step 5).
+Status (2026-12-31): steps 1–5 done, 7 and 8 released, 6 prepared. Partzoof is the three-node cluster, and michaelserv's
+services run on it. Next: the second site (step 6).
 
 ## Why
 
@@ -243,6 +243,14 @@ The change:
      stopped, with their containers and volumes kept. meitar's push group had one member and started at the end. The
      whole run took 44 s, including a cached build.
    - Run again, the move refused ("nothing to move"), and the regular deploy's guard let it through.
+
+   Moved 2026-12-31:
+   - Node 1 joined, and the topic was created with node 1 leading and all three replicas in sync. From OCI, node 1 is
+     about 10 ms away.
+   - The copy moved 2,408 events and checked each one. The old log's offsets had reached past 2,422, but offsets have
+     gaps and aren't a count. With boris's announcement at start, the cluster then held 2,409.
+   - All five services answer through Caddy. The old Kafka and ZooKeeper are stopped and kept.
+   - `deploy_move` and its guard are removed from `deploy.sh`.
 
    The old ZooKeeper Kafka on the existing OCI VM holds only the pre-move copy. Back it up, then remove it before that VM
    becomes node 2.
