@@ -225,7 +225,8 @@ The change:
      Without this, a device whose saved site is down couldn't sign in, since only the main page switches sites.
 
    Going live, after step 5:
-   1. `./deploy.sh oci`. Caddy keeps retrying its certificates until steps 2–4 are done.
+   1. `./deploy.sh oci`. Caddy keeps retrying its certificates until steps 2–4 are done. Then remove from
+      `deploy_oci` the loop that removes the old `ozen` and `meitar` deploys: it's needed only on this first run.
    2. Load balancer `ozen-gateway-lb` (129.159.149.175):
       - In backend set `ozen-backend-set`, change the health check to TCP on port 443, and the backend from
         `10.0.1.66:4000` to `10.0.1.66:443`.
