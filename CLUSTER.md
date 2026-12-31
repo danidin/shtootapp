@@ -1,8 +1,7 @@
 # Partzoof as a cluster, and a second site
 
 Status (2026-12-31): steps 1–8 done. Partzoof is the three-node cluster. michaelserv is the first site and the OCI
-Micro the second, and the app moves between them. Next: the drills (step 9), and deleting the load balancer's old
-certificates.
+Micro the second, and the app moves between them. Next: the drills (step 9).
 
 ## Why
 
@@ -255,6 +254,8 @@ The change:
 
    The old ZooKeeper Kafka on the existing OCI VM holds only the pre-move copy. Back it up, then remove it before that VM
    becomes node 2.
+   Removed 2026-12-31 without a backup, since every event in it is also in the cluster: its three containers and their
+   volumes, the old images and `~/partzoof`. Node 2 was untouched and stayed in sync.
 6. **The second site.**
    - Add an `oci/` compose (ozen, kis, boris, meitar, Caddy) and its `.env`.
    - Add a deploy target in `deploy.sh`, through the bastion like the old OCI deploys.
@@ -304,6 +305,7 @@ The change:
    - Step 5: all four `/health` answers are 200 over HTTPS. kis2 serves the same keys as kis, and ozen2 refuses requests
      without a session. A sign-in on the web with the site set to 2 went to boris2 and worked. The app then moved back
      to michaelserv by itself, and the session from boris2 kept working there.
+   - Step 6: the four certificates were deleted the same day. The load balancer holds none now.
 7. **ozen says when it can't reach Partzoof.** A `/health` answer that fails when the producer can't reach the cluster
    (for example when only the tunnel is down), so the app's switch has something to go on.
    Built 2026-12-31: ozen asks the partition's leader for the log's end every 10 s, and `/health` answers 503 once that
