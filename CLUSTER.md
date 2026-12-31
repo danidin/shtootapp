@@ -354,7 +354,10 @@ The change:
   (partzoof) and partzoof2 goes.
 - **Monitoring** the tunnel and the cluster, with an alert when a node drops out of the in-sync replicas: a broken
   tunnel is the likeliest of those outages, and the one in our hands.
-
+- **The site list from `shtoot.net/peh/sites.json`,** when the list is about to change (a third site, say). The app
+  would fetch it from GitHub Pages, keep the last copy, and fall back to the list in `config.js`, so adding or
+  reordering a site needs no Android release. This is the useful part of a control plane: a gateway in the request path
+  would be one more thing that must survive either site's outage, and only the app sees its own path to each site.
 - **Photos on both sites:** ayin's files in storage both sites reach (for example OCI Object Storage, whose free tier
   is 20 GB), or copied between the two ayins.
 - **One address per service,** with DNS failover in place of the app switching. GoDaddy has no health-checked DNS, so
