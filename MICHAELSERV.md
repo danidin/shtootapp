@@ -2,6 +2,9 @@
 
 Status (2026-12-16): moved. Clients use `ozen.shtoot.net` on michaelserv; OCI is stopped, its data untouched.
 
+> Since `CLUSTER.md` step 5, Partzoof is a three-node cluster and michaelserv runs node 1 as its own compose project.
+> `partzoof/docker-compose.yml`, `partzoof.override.yml` and `meitar.override.yml` below are gone.
+
 ## Principles
 
 - Shtoot is event-based microservices. **Partzoof (Kafka) is the one source of truth**; every service derives its state

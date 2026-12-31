@@ -2,7 +2,7 @@
 # both a broker and a KRaft controller, reached by its WireGuard IP only. A host sets which node it is in its .env:
 #   PARTZOOF_NODE_ID=1
 #   PARTZOOF_NODE_IP=10.66.0.1
-# Replaces docker-compose.yml (one broker with ZooKeeper) at CLUSTER.md step 5.
+# Deployed by `./deploy.sh partzoof-node <1|2|3>`, in ~/partzoof-node on each host.
 services:
   kafka:
     image: confluentinc/cp-kafka:8.1.0

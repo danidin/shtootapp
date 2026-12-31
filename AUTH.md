@@ -63,8 +63,8 @@ client ──Google ID token──► POST boris.shtoot.net/auth ─┐
 
 Anyone who can produce to `shtootapp-events` can announce a signing key, and so
 create sessions. That is the same trust every event already has: anyone who can
-produce `shtoot-said` can post as anyone. Kafka is reachable only on the compose
-network on michaelserv (`michaelserv/partzoof.override.yml`).
+produce `shtoot-said` can post as anyone. Kafka is reachable only through the
+WireGuard tunnel between Partzoof's hosts (see CLUSTER.md).
 
 ### Making the key
 

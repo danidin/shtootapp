@@ -1,16 +1,10 @@
-# Single-box deployment: partzoof + ozen + meitar + boris + ayin + kis + Caddy on michaelserv7.
-# Reuses the OCI compose files; the *.override.yml files adapt them to one host.
+# michaelserv7, the first site: ozen + meitar + boris + ayin + kis + Caddy, on the Partzoof cluster (see CLUSTER.md).
+# Kafka node 1 runs here too, as its own compose project (`./deploy.sh partzoof-node 1`), like nodes 2 and 3 on OCI.
 include:
-  - path:
-      - ../partzoof/docker-compose.yml
-      - ./partzoof.override.yml
   - path:
       - ../ozen/docker-compose.yml
       - ./ozen.override.yml
-  - path:
-      - ../meitar/docker-compose.yml
-      - ./meitar.override.yml
-  # boris, ayin and kis run only here, so their own compose files already fit this box.
+  - path: ../meitar/docker-compose.yml
   - path: ../boris/docker-compose.yml
   # ayin's photos live in its ayin-media volume, which can't be rebuilt from Partzoof (see MEDIA.md).
   - path: ../ayin/docker-compose.yml

@@ -5,7 +5,7 @@ services:
     container_name: meitar
     restart: unless-stopped
     environment:
-      - KAFKA_BROKER=10.0.1.13:9092
+      - "KAFKA_BROKER=${PARTZOOF_BROKERS:?PARTZOOF_BROKERS missing, set it in michaelserv/.env}"
       - FIREBASE_SERVICE_ACCOUNT_PATH=/secrets/firebase-sa.json
       - MEITAR_PORT=4400
     volumes:

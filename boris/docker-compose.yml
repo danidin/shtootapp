@@ -5,7 +5,7 @@ services:
     container_name: boris
     restart: unless-stopped
     environment:
-      - KAFKA_BROKER=kafka:29092
+      - "KAFKA_BROKER=${PARTZOOF_BROKERS:?PARTZOOF_BROKERS missing, set it in michaelserv/.env}"
       - BORIS_PORT=4100
       # From boris/.env (gitignored, copied by deploy.sh). See AUTH.md.
       - "BORIS_SIGNING_KEY=${BORIS_SIGNING_KEY:?BORIS_SIGNING_KEY missing, set it in boris/.env}"

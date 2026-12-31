@@ -181,7 +181,7 @@ The change:
    - michaelserv reaches both Kafka nodes' port 9092, from the host and from a container, and the Micro's SSH.
    - Not yet checked: the tunnels coming back after michaelserv restarts. Check at the next reboot.
 3. **The cluster, empty.** `partzoof/cluster.yml` is one KRaft node (`cp-kafka:8.1.0`, Kafka 4.1), with the node ID and
-   WireGuard IP from each host's `.env`; it replaces `partzoof/docker-compose.yml` at step 5. Services take a
+   WireGuard IP from each host's `.env`; it replaced `partzoof/docker-compose.yml` at step 5. Services take a
    comma-separated `KAFKA_BROKER`. Then start it on the three hosts with no data, and create `shtootapp-events` with 3
    replicas and `min.insync.replicas` 2.
    Nodes 2 and 3 run on partzoof and partzoof2 (2026-12-31), with Docker set to start after the tunnel at boot. They
@@ -208,7 +208,41 @@ The change:
      timestamp, and nothing uses offsets, so copying is safe.
    - Compare the counts per event type.
    - Point michaelserv's services at the cluster and start them.
-   - Keep the old Kafka and ZooKeeper volumes on michaelserv as the rollback.
+   - Keep the old Kafka and ZooKeeper on michaelserv as the rollback.
+
+   Prepared 2026-12-31:
+   - michaelserv's services take `PARTZOOF_BROKERS` from `michaelserv/.env`. The old Kafka, ZooKeeper and their override
+     files are gone from the compose files.
+   - `./deploy.sh partzoof-node 1` starts node 1 in `~/partzoof-node`, like nodes 2 and 3. Then it creates the topic,
+     empty, and checks that a container on michaelserv's compose network reaches node 1. Shtoot keeps running on the
+     old Kafka meanwhile.
+   - `./deploy.sh move` makes the move. It refuses unless the old Kafka is running and the cluster's topic is empty.
+     It builds first, while Shtoot runs, then:
+     - stops the five services;
+     - copies and checks every event (`partzoof/copy`, in a `node:20-alpine` container on the compose network);
+     - starts the services on the cluster;
+     - stops the old Kafka and ZooKeeper but keeps their containers.
+
+     If the copy fails, it starts the old services again, as they were.
+   - The old ZooKeeper's state is in its container's anonymous volumes, not in `zookeeper-data`. Removing the container
+     loses that state, and the old Kafka then refuses its data ("doesn't match stored clusterId"). Found in the
+     rehearsal. So the move stops the old containers but doesn't remove them.
+   - Until the move, `./deploy.sh michaelserv` refuses to run while the old Kafka is running: it would start the
+     services on the empty cluster.
+   - Rollback: stop the services, start `michaelserv-zookeeper-1` and `michaelserv-kafka-1`, and deploy the commit from
+     before the move. Events written to the cluster after the move would be lost.
+   - After the move: remove `deploy_move` and `NOT_BEFORE_MOVE` from `deploy.sh`. Once the cluster has proven itself,
+     remove the old containers and volumes.
+
+   Rehearsed locally the same day, in a separate Docker daemon. The stand-in for michaelserv ran last commit's code on
+   an old Kafka with 1,501 events, next to an empty three-node cluster:
+   - **A failing copy:** nodes 2 and 3 were paused once the services had stopped. The copy failed, and the old services
+     came back on the old Kafka with all 1,050 of a user's shtoots. The cluster stayed empty.
+   - **The move:** 1,502 events were copied, each checked, with the counts per type matching. The services came back on
+     the cluster, and ozen showed the same 1,050 shtoots and answered `/health`. The old Kafka and ZooKeeper were
+     stopped, with their containers and volumes kept. meitar's push group had one member and started at the end. The
+     whole run took 44 s, including a cached build.
+   - Run again, the move refused ("nothing to move"), and the regular deploy's guard let it through.
 
    The old ZooKeeper Kafka on the existing OCI VM holds only the pre-move copy. Back it up, then remove it before that VM
    becomes node 2.

@@ -5,5 +5,5 @@ services:
     container_name: kis
     restart: unless-stopped
     environment:
-      - KAFKA_BROKER=kafka:29092
+      - "KAFKA_BROKER=${PARTZOOF_BROKERS:?PARTZOOF_BROKERS missing, set it in michaelserv/.env}"
       - KIS_PORT=4300
