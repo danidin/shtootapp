@@ -1,6 +1,6 @@
 import { initKeys, createNewKey, importKeyBundle, encryptForSpace, decryptMessage, getStoredKeys, signShtoot, signDeviceKey, ensureDeviceKey, retiringDeviceKeys, dropDeviceKeys, historyKey } from './crypto.js';
 import { gql } from './gql.js';
-import { GRAPHQL_URL, GRAPHQL_WS_URL, MEDIA_URL, KEYS_URL } from './config.js';
+import { GRAPHQL_URL, GRAPHQL_WS_URL, MEDIA_URL, KEYS_URL, SITES, SITE } from './config.js';
 import { emojiFor, ready as emojiReady } from './emoji.js';
 import { encryptFile, decryptFile } from './media-crypto.js';
 import { encryptForDevices, keyIdOf } from './envelope.js';
@@ -17,6 +17,14 @@ const UNREADABLE = "🔒 Can't be read with this device's key";
 const NOT_FOR_DEVICE = "🔒 Sent before this device was set up";
 // Shown in place of an envelope from a newer app (an e2e version this one doesn't know).
 const OUTDATED = "🔒 Update Shtoot to read this";
+
+// Whether a site's ozen answers /health: it's up and reaches Partzoof (see CLUSTER.md).
+const siteHealthy = (i) => fetch(`${SITES[i].ozen}/health`, { cache: 'no-store', signal: AbortSignal.timeout(5000) })
+  .then(r => r.ok, () => false);
+// How many checks in a row decide: leaving a failing site, and going back to the first one.
+const SITE_FAILURES = 2;
+const HOME_SUCCESSES = 4;
+const SITE_CHECK_EVERY = 15_000;
 
 // The parsed envelope of an encrypted shtoot's text, or null.
 const envelopeOf = (text) => {
@@ -312,6 +320,13 @@ class ShtootPeh extends HTMLElement {
         this._createShtoot();
       }
     };
+    // A draft carried over a site switch (see _switchSite).
+    const draft = sessionStorage.getItem('draft');
+    if (draft) {
+      this.textarea.value = draft;
+      sessionStorage.removeItem('draft');
+    }
+    this._watchSite();
     this._registerServiceWorker();
     this._requestNotificationPermission();
     this._loadList().catch(() => {}).finally(() => this._connectWs());
@@ -386,6 +401,7 @@ class ShtootPeh extends HTMLElement {
   }
 
   disconnectedCallback() {
+    clearInterval(this._siteTimer);
     if (this._visibilityHandler) {
       document.removeEventListener('visibilitychange', this._visibilityHandler);
     }
@@ -650,6 +666,7 @@ class ShtootPeh extends HTMLElement {
       this.connected = false;
       this._scheduleRender();
       this._scheduleReconnect();
+      this._checkSite();
       if (this._reconnectDelay >= 10000) this.errorEl.textContent = 'WebSocket closed: ' + (e.reason || e.code);
     };
   }
@@ -1019,6 +1036,45 @@ class ShtootPeh extends HTMLElement {
       this._announceLocal = false;
       window.dispatchEvent(new CustomEvent('shtoot-list', { detail }));
     });
+  }
+
+  // The app uses one site at a time (see CLUSTER.md, config.js). It checks the site it's on every 15 s and whenever the
+  // connection drops, and moves to another when this one has failed twice in a row and the other answers: so a phone
+  // that's offline stays put. On another site, it goes back to the first (michaelserv) once that has answered for a
+  // minute, and never while something is being typed.
+  _watchSite() {
+    this._siteFailures = 0;
+    this._homeSuccesses = 0;
+    this._siteTimer = setInterval(() => this._checkSite(), SITE_CHECK_EVERY);
+    this._checkSite();
+  }
+
+  async _checkSite() {
+    if (this._checkingSite) return;
+    this._checkingSite = true;
+    try {
+      if (SITE !== 0) {
+        this._homeSuccesses = await siteHealthy(0) ? this._homeSuccesses + 1 : 0;
+        if (this._homeSuccesses >= HOME_SUCCESSES && !this.textarea.value.trim()) return this._switchSite(0);
+      }
+      if (await siteHealthy(SITE)) {
+        this._siteFailures = 0;
+        return;
+      }
+      if (++this._siteFailures < SITE_FAILURES) return;
+      for (let i = 0; i < SITES.length; i++) {
+        if (i !== SITE && await siteHealthy(i)) return this._switchSite(i);
+      }
+    } finally {
+      this._checkingSite = false;
+    }
+  }
+
+  // Every address comes from the site in config.js, so switching is a reload. The history store makes that quick.
+  _switchSite(i) {
+    if (this.textarea.value) sessionStorage.setItem('draft', this.textarea.value);
+    localStorage.setItem('site', String(i));
+    location.reload();
   }
 
   _scheduleReconnect() {

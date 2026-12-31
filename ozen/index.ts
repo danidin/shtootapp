@@ -6,8 +6,8 @@ import { useServer } from 'graphql-ws/use/ws';
 import { makeExecutableSchema } from '@graphql-tools/schema';
 import { typeDefs } from './typeDefs.js';
 import { resolvers } from './resolvers.js';
-import { startKafkaConsumer, publicKeys } from './partzoof-consumer.js';
-import { startKafkaProducer, sendKeyCreatedEvent } from './partzoof-producer.js';
+import { startKafkaConsumer } from './partzoof-consumer.js';
+import { startKafkaProducer, partzoofReachable } from './partzoof-producer.js';
 import { verifySession, bearerToken } from './auth.js';
 
 const PROTOCOL = process.env.OZEN_PROTOCOL;
@@ -31,28 +31,10 @@ const startServer = async () => {
     next();
   });
 
+  // The app checks this to choose a site (see CLUSTER.md): fails when ozen can't reach Partzoof.
   app.get('/health', (req: any, res: any) => {
-    res.status(200).send('OK');
-  });
-
-  // Keys moved to kis (see FORWARD.md). Kept for apps from before it, until step 7.
-  app.get('/key/:email', (req: any, res: any) => {
-    const publicKey = publicKeys.get(req.params.email) || null;
-    res.json({ publicKey });
-  });
-
-  app.post('/key', async (req: any, res: any) => {
-    const { email, publicKey } = req.body;
-    if (!email || !publicKey) {
-      return res.status(400).json({ error: 'email and publicKey required' });
-    }
-    const user = await verifySession(bearerToken(req.headers.authorization));
-    if (!user || user.email !== email) {
-      return res.status(403).json({ error: 'forbidden' });
-    }
-    // Applied when the event comes back from Partzoof, the source of truth.
-    await sendKeyCreatedEvent(email, publicKey);
-    res.json({ ok: true });
+    if (partzoofReachable()) res.status(200).send('OK');
+    else res.status(503).send('Partzoof unreachable');
   });
 
   const schema = makeExecutableSchema({ typeDefs, resolvers });

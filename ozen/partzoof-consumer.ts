@@ -18,13 +18,11 @@ const kafka = new Kafka({
 
 const topic = 'shtootapp-events';
 
-// All state here is derived from Partzoof events only, in topic order. POST /key sends an event and lets it come
+// All state here is derived from Partzoof events only, in topic order. createShtoot sends an event and lets it come
 // back here, instead of also changing this state directly.
 
 // Replaying the topic must not add a shtoot twice.
 const shtootIDs = new Set<string>();
-
-export const publicKeys: Map<string, string> = new Map();
 
 const applyEvent = (key: string | undefined, valueStr: string | undefined, ts: number) => {
   if (!key || !valueStr) return;
@@ -45,12 +43,6 @@ const applyEvent = (key: string | undefined, valueStr: string | undefined, ts: n
     if (typeof sig === 'string') shtoot.sig = sig;
     shtoots.push(shtoot);
     eventBus.emit(SHTOOT_ADDED, shtoot);
-    return;
-  }
-
-  if (key === 'key-created') {
-    const { email, publicKey } = value ?? {};
-    if (email && publicKey) publicKeys.set(email, publicKey);
     return;
   }
 

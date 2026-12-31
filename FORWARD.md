@@ -226,7 +226,8 @@ No new buttons. Rotation is silent.
    Built: rotation in `ensureDeviceKey` and `CryptoStore.ensureDeviceKey`,
    `retiringDeviceKeys` and `dropDeviceKeys` on both, `_keepDeviceKey` and
    `_retireDeviceKeys` in `shtoot-peh.js`, `settled()` in `history.js`.
-7. **ozen drops `/key`**, once no app older than step 2 is in use.
+7. **ozen drops `/key`**, once no app older than step 2 is in use. Done 2026-12-31: apps older than v40 can no longer
+   publish or look up keys.
 
 ## Later
 

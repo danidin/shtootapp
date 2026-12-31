@@ -77,7 +77,6 @@ RSA-OAEP 2048-bit can only encrypt ~190 bytes directly. For messages of any leng
 | File | Role |
 |------|------|
 | `/kis/index.ts` | `/key/:email` GET and `/key` POST endpoints, built from `key-created` events (`KEYS_URL` in `peh/config.js`) |
-| `/ozen/index.ts`, `partzoof-producer.ts`, `partzoof-consumer.ts` | The same endpoints, kept for apps from before kis until `FORWARD.md` step 7 |
 | `/peh/crypto.js` | Web Crypto helpers — `initKeys`, `createNewKey`, `exportKeyBundle`, `importKeyBundle`. Keys are scoped per user via `keyId(userID)` = `'keypair-' + userID` |
 | `/peh/envelope.js` | Version 2 envelopes: `encryptForDevices`, `keyIdOf` (see `FORWARD.md`) |
 | `/peh/history.js` | The local history store: decrypted shtoots by envelope hash, and the list of shtoots for incremental sync, encrypted at rest (see `FORWARD.md`, `SYNC.md`) |

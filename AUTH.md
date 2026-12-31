@@ -54,8 +54,8 @@ client ──Google ID token──► POST boris.shtoot.net/auth ─┐
 - **Routing**: boris has its own host, `boris.shtoot.net` (`AUTH_URL` in
   `peh/config.js`; `?dev=true` uses the local boris on port 4100). Caddy on
   michaelserv serves it next to `ozen.shtoot.net`. Android apps up to
-  versionCode 23 still post to `ozen.shtoot.net/auth`, so Caddy sends that path
-  to boris too, until no one runs them; then that rule can go.
+  versionCode 23 posted to `ozen.shtoot.net/auth`, which Caddy sent to boris
+  too until 2026-12-31; those apps can no longer sign in.
 - **Switchover**: tokens signed with `SESSION_SECRET` stop working when the new
   ozen starts, so everyone signs in once.
 
@@ -79,7 +79,7 @@ boris makes a throwaway key if none is set.
 ### Deploying
 
 `./deploy.sh michaelserv` builds boris next to ozen and restarts Caddy so it
-picks up the `/auth` route. boris announces its key when it starts. ozen only
+picks up `boris.shtoot.net`. boris announces its key when it starts. ozen only
 serves once it has caught up with Partzoof, so it knows the key before the first
 client arrives (on the very first deploy the key can arrive a moment after ozen
 is up; everyone is signing in again then anyway). Deployed 2026-12-22;

@@ -20,7 +20,34 @@ const producer = kafka.producer();
 
 export const startKafkaProducer = async () => {
   await producer.connect();
+  watchPartzoof();
 };
+
+// Whether ozen can reach Partzoof's partition leader, which writes go to: asked every 10 s. ozen can be up and
+// serving what it has while it can't write, for example on michaelserv with only the tunnel to OCI down (see
+// CLUSTER.md); /health says so, and the app moves to the other site.
+const CHECK_EVERY = 10_000;
+const CHECK_TIMEOUT = 5_000;
+const UNREACHABLE_AFTER = 30_000;
+let reachedAt = Date.now();
+
+const watchPartzoof = async () => {
+  const admin = kafka.admin();
+  await admin.connect().catch(() => {});
+  setInterval(async () => {
+    try {
+      await Promise.race([
+        admin.fetchTopicOffsets(topic),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timed out')), CHECK_TIMEOUT)),
+      ]);
+      reachedAt = Date.now();
+    } catch (_) {
+      // Counted by reachedAt not moving.
+    }
+  }, CHECK_EVERY);
+};
+
+export const partzoofReachable = () => Date.now() - reachedAt < UNREACHABLE_AFTER;
 
 export const sendShtootSaidEvent = async (shtoot: Omit<Shtoot, 'timestamp'>) => {
   await producer.send({
@@ -31,27 +58,6 @@ export const sendShtootSaidEvent = async (shtoot: Omit<Shtoot, 'timestamp'>) => 
         value: JSON.stringify(shtoot),
       },
     ],
-  });
-};
-
-export const sendKeyCreatedEvent = async (email: string, publicKey: string) => {
-  await producer.send({
-    topic,
-    messages: [{ key: 'key-created', value: JSON.stringify({ email, publicKey }) }],
-  });
-};
-
-export const sendFcmTokenRegisteredEvent = async (email: string, token: string) => {
-  await producer.send({
-    topic,
-    messages: [{ key: 'fcm-token-registered', value: JSON.stringify({ email, token }) }],
-  });
-};
-
-export const sendFcmTokenRemovedEvent = async (email: string | null, token: string) => {
-  await producer.send({
-    topic,
-    messages: [{ key: 'fcm-token-removed', value: JSON.stringify({ email, token }) }],
   });
 };
 

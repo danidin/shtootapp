@@ -5,14 +5,7 @@
 			disable_http_challenge
 		}
 	}
-	# Sign-in moved to boris.shtoot.net (see AUTH.md). Apps from before still sign in
-	# here, so this path goes to boris until no one runs them.
-	handle /auth {
-		reverse_proxy boris:4100
-	}
-	handle {
-		reverse_proxy ozen:4000
-	}
+	reverse_proxy ozen:4000
 }
 
 {$BORIS_HOST} {

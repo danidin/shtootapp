@@ -210,8 +210,24 @@ The change:
    - Deploy, then check each service's health and a sign-in on the second site.
 7. **ozen says when it can't reach Partzoof.** A `/health` answer that fails when the producer can't reach the cluster
    (for example when only the tunnel is down), so the app's switch has something to go on.
+   Built 2026-12-31: ozen asks the partition's leader for the log's end every 10 s, and `/health` answers 503 once that
+   has failed for 30 s.
 8. **The app.** Both sites in `config.js`, and the switching logic. Release the web and Android after the second site
    is live. Older apps keep using michaelserv only.
+   Built 2026-12-31:
+   - `config.js` lists both sites and takes every address from the one in localStorage `site`.
+   - shtoot-peh checks its site's `/health` every 15 s and whenever the connection drops. After two failures in a row
+     it moves, by reloading, to a site that answers. It goes back to michaelserv once michaelserv has answered for a
+     minute and nothing is being typed. A draft survives the switch.
+
+   Tested locally with two sites on one Kafka:
+   - Stopping site 1's ozen moved the app to site 2 in about a second, with its draft and messages. Sending worked
+     there, and the other user saw it.
+   - It came back home 65 s after ozen did.
+   - With Kafka paused, both sites answered 503 and the app stayed where it was.
+
+   Released before the second site exists, the app behaves as now: `ozen2.shtoot.net` doesn't answer, so it never
+   moves.
 9. **Drills:**
    - Block michaelserv's internet: the app moves to the Micro, messages and pushes work, and nothing is lost when it
      comes back.

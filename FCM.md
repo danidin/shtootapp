@@ -1,9 +1,9 @@
 # Android FCM push notifications with native E2E decryption
 
 > Since 2026-12-16 push is sent by **meitar** (`meitar/`), not ozen: it consumes `shtoot-said` and `fcm-token-*` events
-> and holds the FCM tokens and the Firebase service account. ozen only turns `registerFcmToken` / `unregisterFcmToken`
-> into events. The ozen file references below are historical. Registration is to move to meitar too: see
-> "Token registration moves to meitar" at the end.
+> and holds the FCM tokens and the Firebase service account. Since 2026-12-31 meitar also takes the registrations, and
+> ozen has nothing to do with FCM: see "Token registration moves to meitar" at the end. The ozen file references below
+> are historical.
 
 ## Context
 
@@ -214,7 +214,7 @@ End-to-end test (requires Firebase setup done):
 
 Status (2026-12-31): steps 1–3 done and released (meitar at `meitar.shtoot.net`, Android v46). Checked on the phone:
 v46 registered once, Log Out removed the token and signing in registered it again, and opening the app and switching
-spaces wrote no events. Step 4 waits until no phone runs an app older than v46.
+spaces wrote no events. Step 4 done the same day.
 
 ### Why
 
@@ -280,7 +280,8 @@ spaces wrote no events. Step 4 waits until no phone runs an app older than v46.
    - A key kis lacked (its first publish failed) was published on the next load, once.
    - Android: the first launch registered once; two more launches, none; a new token, once.
    - Log Out sent `fcm-token-removed` and went to the sign-in page; signing in again registered again.
-4. **Later:** remove ozen's mutations once no older app is in use.
+4. **Later:** remove ozen's mutations once no older app is in use. Done 2026-12-31: apps older than v46 no longer
+   register for notifications until they update.
 
 ### Decisions
 
