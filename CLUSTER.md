@@ -1,7 +1,7 @@
 # Partzoof as a cluster, and a second site
 
-Status (2026-12-31): steps 1 and 4 done. The tunnel joins the three OCI hosts, and Kafka nodes 2 and 3 run there
-(`./deploy.sh partzoof-node 2|3`). Waiting for michaelserv to join the tunnel (it needs sudo).
+Status (2026-12-31): steps 1, 2 and 4 done, 7 and 8 released, 6 prepared. The tunnel joins all four hosts, and Kafka
+nodes 2 and 3 run on OCI (`./deploy.sh partzoof-node 2|3`). Next: the move (step 5).
 
 ## Why
 
@@ -112,12 +112,12 @@ home outage takes down along with the first.
 - **The way in is the existing OCI load balancer,** with its 443 listener changed to plain TCP passthrough to the Micro's
   port 443. Caddy on the Micro does TLS and gets its own certificates over TLS-ALPN-01, as on michaelserv; the load
   balancer only forwards bytes. The load balancer's hand-renewed certificate (it expires 2027-01-05) stops being needed.
-- **The hostnames:** `ozen2.shtoot.net`, `boris2.shtoot.net` and `kis2.shtoot.net` point at the load balancer's IP,
-  like `api` does now.
+- **The hostnames:** `ozen2.shtoot.net`, `boris2.shtoot.net`, `kis2.shtoot.net` and `meitar2.shtoot.net` point at the
+  load balancer's IP, like `api` does now.
 - **`api.shtoot.net` is dropped** when the listener becomes TCP. Only apps from before v7 used it, and they're
   unsupported. Its DNS record can go too.
-- **boris** gets the same `BORIS_SIGNING_KEY` as michaelserv's, in its own `.env` (never committed). Either site's
-  sessions then work at both.
+- **boris** has its own signing key, made on the Micro and kept there. Services accept every key boris announces on
+  Partzoof, so either site's sessions work at both, and michaelserv's key never leaves michaelserv.
 - **ozen and kis** build their state from the log as now, and see the same order and IDs. An app that switches sites
   keeps its saved list: its `after` ID exists on both.
 - **ayin stays on michaelserv only.** Its photos are files on that disk, not in Partzoof. During an outage, text works,
@@ -147,8 +147,8 @@ The change:
   time, starting with michaelserv. Photos always use `ayin.shtoot.net`.
 - **The app switches sites when** the connection to its current site fails a few times in a row, or that site's ozen
   reports it can't reach Partzoof (step 7). It stays on the site it switched to.
-- **Going back to michaelserv:** the app tries it when it next opens, and in the background every few minutes, so most
-  traffic returns home after an outage.
+- **Going back to michaelserv:** the app checks michaelserv every 15 s and returns once it has answered for a minute,
+  so most traffic returns home after an outage.
 - **Notifications** need nothing new. Both meitars know every token, because the tokens come from the shared log.
 
 ## Steps
@@ -169,6 +169,17 @@ The change:
    - The UDP 51820 rule is in `shtoot-private-security-list`, and the home router forwards UDP 51820 to michaelserv.
    - Oracle's minimized image has no `ping` and no `reresolve-dns.sh` example, so the re-resolve timer will be a small
      script of our own.
+
+   michaelserv joined the same day:
+   - michaelserv runs Fedora 43. `wireguard-tools` came from dnf. firewalld opens UDP 51820 and puts `wg0` in its
+     `trusted` zone. Docker starts after the tunnel at boot.
+   - michaelserv's peers have no Endpoint: the OCI hosts dial `michaelserv7.duckdns.org:51820` and keep the tunnel
+     open (`PersistentKeepalive = 25`). `wg-reresolve.timer` on each OCI host looks the name up again every minute, so
+     a new home IP heals within a minute or two.
+   - All three OCI hosts handshake with michaelserv and reach its port 443 through the tunnel. A TCP connect from the
+     Kafka hosts takes about 10 ms.
+   - michaelserv reaches both Kafka nodes' port 9092, from the host and from a container, and the Micro's SSH.
+   - Not yet checked: the tunnels coming back after michaelserv restarts. Check at the next reboot.
 3. **The cluster, empty.** `partzoof/cluster.yml` is one KRaft node (`cp-kafka:8.1.0`, Kafka 4.1), with the node ID and
    WireGuard IP from each host's `.env`; it replaces `partzoof/docker-compose.yml` at step 5. Services take a
    comma-separated `KAFKA_BROKER`. Then start it on the three hosts with no data, and create `shtootapp-events` with 3
