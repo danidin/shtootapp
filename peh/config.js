@@ -16,10 +16,32 @@ export const SITES = isDev
   ];
 export const SITE = SITES[localStorage.getItem('site')] ? Number(localStorage.getItem('site')) : 0;
 export const OZEN_URL = SITES[SITE].ozen;
-export const AUTH_URL = SITES[SITE].boris;
 export const KEYS_URL = SITES[SITE].kis;
 export const MEITAR_URL = SITES[SITE].meitar;
 // Photos are files on michaelserv only (see CLUSTER.md), so the same on both sites.
 export const MEDIA_URL = isDev ? local(4200) : 'https://ayin.shtoot.net';
 export const GRAPHQL_URL = `${OZEN_URL}/graphql`;
 export const GRAPHQL_WS_URL = GRAPHQL_URL.replace(/^http/, 'ws');
+
+// Trades Google's ID token for a session token (valid 7 days) at this site's boris, or at the other site's if this
+// one doesn't answer: sessions from either boris work on both sites (see AUTH.md). Null when boris refused the token.
+// Only the main page checks sites, so without this a device whose site is down couldn't sign in to reach it.
+export async function signIn(credential) {
+  for (let n = 0; n < SITES.length; n++) {
+    let res;
+    try {
+      res = await fetch(`${SITES[(SITE + n) % SITES.length].boris}/auth`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ credential }),
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch (_) {
+      continue;
+    }
+    if (res.status >= 500) continue; // boris down behind Caddy (502), or failing
+    const { token } = res.ok ? await res.json() : {};
+    return token || null;
+  }
+  return null;
+}

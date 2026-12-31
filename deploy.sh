@@ -133,27 +133,51 @@ ssh_vm() {
 
 TARGET="${1:-}"
 
-# ozen and meitar both run on the ozen VM, each in its own folder and compose project.
-deploy_service() {
-  local name=$1
-  echo "==> Deploying $name..."
-  create_session "$OZEN_IP" "$name"
+# The second site on the OCI Micro: ozen, boris, kis and meitar behind Caddy (see oci/docker-compose.yml, CLUSTER.md).
+# Needs the Micro's WireGuard tunnel to the Partzoof cluster.
+deploy_oci() {
+  echo "==> Deploying the second site..."
+  create_session "$OZEN_IP" "oci"
   open_tunnel "$SESSION_ID" "$OZEN_IP"
 
-  ssh_vm "rm -rf ~/$name && mkdir -p ~/$name"
-  tar -czf - -C "$SCRIPT_DIR/$name" \
+  # boris/.env is michaelserv's signing key: it stays off the Micro, which makes its own.
+  tar -czf - -C "$SCRIPT_DIR" \
     --exclude=node_modules \
     --exclude='.git' \
-    . | ssh \
+    --exclude=boris/.env \
+    ozen boris kis meitar oci \
+    | ssh \
       -i "$SSH_KEY" \
       -o StrictHostKeyChecking=no \
       -p "$TUNNEL_PORT" \
       "$REMOTE_USER@localhost" \
-      "cd ~/$name && tar -xzf -"
-  ssh_vm "cd ~/$name && sudo docker compose stop $name && sudo docker compose up -d --build $name"
+      "rm -rf ~/shtoot && mkdir ~/shtoot && tar -xzf - -C ~/shtoot"
+  ssh_vm 'set -e
+    # Building needs more than the Micro'"'"'s 1 GB.
+    if [ ! -f /swapfile ]; then
+      sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile >/dev/null
+      echo "/swapfile none swap sw 0 0" | sudo tee -a /etc/fstab >/dev/null
+    fi
+    sudo swapon --show | grep -q /swapfile || sudo swapon /swapfile
+    # boris'"'"'s signing key, made here once and never copied off the Micro (see oci/docker-compose.yml).
+    if [ ! -f ~/boris-signing.env ]; then
+      (umask 077 && echo "BORIS_SIGNING_KEY=$(openssl genpkey -algorithm ed25519 | grep -v -- ----- | tr -d "\n")" > ~/boris-signing.env)
+    fi
+    cp ~/boris-signing.env ~/shtoot/oci/boris.env
+    # The single-service deploys from before the move, stopped since 2026-12-16.
+    for d in ozen meitar; do
+      if [ -d ~/$d ]; then (cd ~/$d && sudo docker compose down --rmi local) && rm -rf ~/$d; fi
+    done
+    cd ~/shtoot/oci
+    # One at a time, to fit in memory.
+    for s in ozen boris kis meitar; do sudo docker compose build -q $s; done
+    sudo docker compose up -d
+    # The Caddyfile was re-copied: the running Caddy would keep the old one.
+    sudo docker compose restart caddy
+    sudo docker compose ps --format "{{.Service}} {{.Status}}"'
 
   close_tunnel
-  echo "==> $name deployed."
+  echo "==> Second site deployed."
 }
 
 # A node of the Partzoof cluster on an OCI host (see CLUSTER.md): node 2 on partzoof, node 3 on partzoof2. Node 1 is
@@ -205,12 +229,11 @@ deploy_michaelserv() {
 }
 
 case "$TARGET" in
-  ozen)        require_oci && deploy_service ozen ;;
-  meitar)      require_oci && deploy_service meitar ;;
+  oci)         require_oci && deploy_oci ;;
   partzoof-node) require_oci && deploy_partzoof_node "${2:-}" ;;
   michaelserv) deploy_michaelserv ;;
   *)
-    echo "Usage: $0 [ozen|meitar|partzoof-node <2|3>|michaelserv]"
+    echo "Usage: $0 [michaelserv|oci|partzoof-node <2|3>]"
     exit 1
     ;;
 esac

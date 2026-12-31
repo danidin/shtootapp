@@ -208,6 +208,34 @@ The change:
      load balancer's subnet to the Micro.
    - Add the three DNS records, pointing at the load balancer, and remove `api`'s.
    - Deploy, then check each service's health and a sign-in on the second site.
+
+   Prepared 2026-12-31:
+   - `oci/` has the compose file, Caddyfile and `.env`, with a fourth hostname for meitar: `ozen2`, `boris2`, `kis2`
+     and `meitar2`.
+   - `./deploy.sh oci` does the following:
+     - copies `oci/` and the four services to the Micro;
+     - adds a 2 GB swap file, since the Micro has 1 GB and no swap;
+     - makes boris's signing key on the Micro, once;
+     - removes the stopped single-service deploys from before the move;
+     - builds one service at a time, then starts them.
+   - The Micro's boris has its own signing key, and michaelserv's stays on michaelserv. Services accept every key boris
+     announces, so sessions from either site work on both. Tested locally with two boris instances on different keys:
+     each one's sessions worked on both ozens.
+   - The sign-in pages try the other site's boris when theirs doesn't answer or fails (`signIn` in `config.js`).
+     Without this, a device whose saved site is down couldn't sign in, since only the main page switches sites.
+
+   Going live, after step 5:
+   1. `./deploy.sh oci`. Caddy keeps retrying its certificates until steps 2–4 are done.
+   2. Load balancer `ozen-gateway-lb` (129.159.149.175):
+      - In backend set `ozen-backend-set`, change the health check to TCP on port 443, and the backend from
+        `10.0.1.66:4000` to `10.0.1.66:443`.
+      - Change listener `ozen-gateway-listener` from HTTP with SSL to TCP on 443, without SSL.
+   3. Security list `shtoot-private-security-list`: add TCP 443 from `10.0.0.0/24`, the load balancer's subnet. Then
+      remove the three TCP 4000 rules from that subnet: one is labeled, two are copies.
+   4. DNS: A records `ozen2`, `boris2`, `kis2` and `meitar2` → 129.159.149.175. Remove `api`.
+   5. Check each `/health` on the second site, and a sign-in there.
+   6. Delete the load balancer's certificates (`api.shtoot.net`, `api2`, `api-shtoot-net-2026-10`,
+      `cert_ls_2025-1007-1410`).
 7. **ozen says when it can't reach Partzoof.** A `/health` answer that fails when the producer can't reach the cluster
    (for example when only the tunnel is down), so the app's switch has something to go on.
    Built 2026-12-31: ozen asks the partition's leader for the log's end every 10 s, and `/health` answers 503 once that

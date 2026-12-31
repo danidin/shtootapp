@@ -4,5 +4,8 @@ dist/
 .vscode/
 **/.env
 hosts.conf
-# michaelserv/.env holds no secrets (see the file).
+# michaelserv/.env and oci/.env hold no secrets (see the files).
 !michaelserv/.env
+!oci/.env
+# Made and kept on the Micro by deploy.sh.
+oci/boris.env

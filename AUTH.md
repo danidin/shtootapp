@@ -51,7 +51,7 @@ client ──Google ID token──► POST boris.shtoot.net/auth ─┐
     closes the "No public key found" window after a deploy.)
   - Never calls boris. If boris is down, nobody can sign in, but existing
     sessions keep working.
-- **Routing**: boris has its own host, `boris.shtoot.net` (`AUTH_URL` in
+- **Routing**: boris has its own host, `boris.shtoot.net` (`SITES` in
   `peh/config.js`; `?dev=true` uses the local boris on port 4100). Caddy on
   michaelserv serves it next to `ozen.shtoot.net`. Android apps up to
   versionCode 23 posted to `ozen.shtoot.net/auth`, which Caddy sent to boris

@@ -1,0 +1,29 @@
+# The second site (see CLUSTER.md). The load balancer passes TCP 443 through, so certificates are validated over 443
+# (TLS-ALPN-01), like on michaelserv.
+(acme) {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+}
+
+{$OZEN_HOST} {
+	import acme
+	reverse_proxy ozen:4000
+}
+
+{$BORIS_HOST} {
+	import acme
+	reverse_proxy boris:4100
+}
+
+{$KIS_HOST} {
+	import acme
+	reverse_proxy kis:4300
+}
+
+{$MEITAR_HOST} {
+	import acme
+	reverse_proxy meitar:4400
+}

@@ -1,0 +1,62 @@
+# The second site (see CLUSTER.md): ozen, boris, kis and meitar on the OCI Micro, behind Caddy, all on the Partzoof
+# cluster over the WireGuard tunnel. The load balancer passes 443 through to Caddy. No ayin: photos are on michaelserv
+# only. Deployed by `./deploy.sh oci`.
+x-partzoof: &partzoof
+  KAFKA_BROKER: ${PARTZOOF_BROKERS:?PARTZOOF_BROKERS missing, set it in oci/.env}
+
+services:
+  ozen:
+    build: ../ozen
+    restart: unless-stopped
+    environment:
+      <<: *partzoof
+      NODE_ENV: production
+      OZEN_PROTOCOL: https
+      OZEN_WS_PROTOCOL: wss
+      OZEN_HOST: ${OZEN_HOST:?OZEN_HOST missing, set it in oci/.env}
+      OZEN_PORT: 4000
+
+  # Its own signing key, made on the Micro by deploy.sh and kept there: services accept each boris's key from its
+  # signing-key-published event, so sessions from either site work on both (see AUTH.md).
+  boris:
+    build: ../boris
+    restart: unless-stopped
+    env_file: boris.env
+    environment:
+      <<: *partzoof
+      BORIS_PORT: 4100
+
+  kis:
+    build: ../kis
+    restart: unless-stopped
+    environment:
+      <<: *partzoof
+      KIS_PORT: 4300
+
+  # Pushes only while it holds the partition in the meitar-push group: one meitar pushes at a time (see FCM.md).
+  meitar:
+    build: ../meitar
+    restart: unless-stopped
+    environment:
+      <<: *partzoof
+      FIREBASE_SERVICE_ACCOUNT_PATH: /secrets/firebase-sa.json
+      MEITAR_PORT: 4400
+    volumes:
+      - ../meitar/shtootapp-firebase-adminsdk-fbsvc-e2602d4006.json:/secrets/firebase-sa.json:ro
+
+  caddy:
+    image: caddy:2.8.4
+    restart: unless-stopped
+    ports:
+      - "443:443"
+    environment:
+      - OZEN_HOST
+      - BORIS_HOST=${BORIS_HOST:?BORIS_HOST missing, set it in oci/.env}
+      - KIS_HOST=${KIS_HOST:?KIS_HOST missing, set it in oci/.env}
+      - MEITAR_HOST=${MEITAR_HOST:?MEITAR_HOST missing, set it in oci/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  caddy-data:
