@@ -212,7 +212,9 @@ End-to-end test (requires Firebase setup done):
 
 ## Token registration moves to meitar
 
-Status (2026-12-31): plan, for after `CLUSTER.md` (or as part of its second site, which adds hostnames anyway).
+Status (2026-12-31): steps 1–3 done and released (meitar at `meitar.shtoot.net`, Android v46). Checked on the phone:
+v46 registered once, Log Out removed the token and signing in registered it again, and opening the app and switching
+spaces wrote no events. Step 4 waits until no phone runs an app older than v46.
 
 ### Why
 
