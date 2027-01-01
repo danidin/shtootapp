@@ -53,7 +53,11 @@ public class ShtootMessagingService extends FirebaseMessagingService {
         String payload = data.get("payload");
         String shtootId = data.get("shtootId");
 
-        String body = resolveBody(targetUser, payload, "1".equals(data.get("hasMedia")));
+        // A reaction to one of this user's shtoots has no text to decrypt (see REACTIONS.md).
+        String reaction = data.get("reaction");
+        String body = reaction != null && !reaction.isEmpty()
+                ? "reacted " + reaction
+                : resolveBody(targetUser, payload, "1".equals(data.get("hasMedia")));
         int notificationId = notificationId(space);
 
         Intent intent = new Intent(this, MainActivity.class);

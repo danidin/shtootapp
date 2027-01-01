@@ -47,7 +47,13 @@ interface Shtoot {
   space?: string;
   // A photo in ayin (see MEDIA.md). Only its id: meitar never sees the photo.
   media?: { id: string };
+  // A reaction (empty: removed) to the shtoot ref names, or the shtoot a reply answers (see REACTIONS.md).
+  reaction?: string;
+  ref?: string;
 }
+
+// Who sent each shtoot, by ID, read by the token reader: a reaction is pushed to the sender of the shtoot it's for.
+const senders = new Map<string, string>();
 
 // FCM refuses data over 4096 bytes as an invalid argument, which sendToTokens takes
 // for a dead token and removes. So a payload that would go over is left out (with
@@ -61,7 +67,14 @@ const dataSize = (data: Record<string, string>) =>
 const pushShtoot = async (shtoot: Shtoot) => {
   if (!isFcmReady() || !shtoot.space) return;
   const members = shtoot.space.split(',').map(s => s.trim()).filter(Boolean);
-  for (const recipient of members.filter(m => m !== shtoot.userID)) {
+  let recipients = members.filter(m => m !== shtoot.userID);
+  // A reaction goes only to the sender of the shtoot it's for, unless that's the reactor; a removal goes to nobody.
+  const reaction = typeof shtoot.reaction === 'string' ? shtoot.reaction : null;
+  if (reaction !== null) {
+    const owner = shtoot.ref ? senders.get(shtoot.ref) : undefined;
+    recipients = reaction && owner && recipients.includes(owner) ? [owner] : [];
+  }
+  for (const recipient of recipients) {
     const tokens = Array.from(fcmTokens.get(recipient) || []);
     if (tokens.length === 0) continue;
     const data: Record<string, string> = {
@@ -74,6 +87,8 @@ const pushShtoot = async (shtoot: Shtoot) => {
       // FCM data values are strings. Tells the app to say "📷 Photo", and that an
       // encrypted payload decrypts to {t, mk, miv} rather than plain text.
       hasMedia: shtoot.media ? '1' : '',
+      // The app says "reacted ❤️" (see REACTIONS.md).
+      reaction: reaction ?? '',
     };
     if (dataSize(data) > FCM_DATA_BUDGET) data.payload = '';
     const result = await sendToTokens(tokens, data);
@@ -105,6 +120,7 @@ const tokensMoved = () => {
   waiting = [];
   woken.forEach(resolve => resolve());
 };
+// Also the senders of every shtoot up to there.
 const tokensPast = async (offset: number) => {
   while (tokensAt <= offset) await new Promise<void>(resolve => waiting.push(resolve));
 };
@@ -140,6 +156,9 @@ const start = async () => {
         const { email, token } = (valueStr && parse(key, valueStr)) ?? {};
         if (key === 'fcm-token-registered' && email && token) addFcmToken(email, token);
         if (key === 'fcm-token-removed' && token) removeFcmToken(email ?? null, token);
+      } else if (key === 'shtoot-said') {
+        const value = valueStr && parse(key, valueStr);
+        if (typeof value?.ID === 'string' && typeof value?.userID === 'string') senders.set(value.ID, value.userID);
       } else if (key === 'signing-key-published') {
         const value = valueStr && parse(key, valueStr);
         if (value?.kid && value?.publicKey) addSigningKey(value.kid, value.publicKey);

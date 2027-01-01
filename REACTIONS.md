@@ -63,9 +63,10 @@ Two optional fields on `Shtoot`, `createShtoot` and the `shtoot-said` event:
 
 ## Push
 
-- **meitar** sends a reaction with `type: 'shtoot'` as today, plus `reaction` and `refSender` in the data, so the app
-  can say "❤️ to your message". It pushes only to the target's sender, and only when that isn't the reactor. An empty
-  reaction (removal) is not pushed.
+- **meitar** sends a reaction with `type: 'shtoot'` as today, plus `reaction` in the data. It pushes only to the
+  target's sender, and only when that isn't the reactor, so the app needn't say whose message it was. An empty
+  reaction (removal) is not pushed. meitar's token reader, which reads the whole topic, keeps each shtoot's sender by
+  ID for this.
 - **Android** (`ShtootMessagingService`): a push with a `reaction` adds the line "Danny reacted ❤️" to that space's
   notification, in the same `MessagingStyle` group as the space's messages. Nothing to decrypt.
 - **Web** (`_notify`): the same line.
@@ -106,6 +107,12 @@ empty message (and Android shows an empty push as "New message"). Only internal 
    right-click, ✕, and the scroll. Still to see on a real phone: the hold in Android's WebView.
 4. **meitar and notifications:** the reaction data in the push, pushed only to the target's sender; Android's and
    the web's "reacted" line. Test: a reaction pushes once to the target's sender, a removal pushes nothing.
+   **Done:** `senders` and `pushShtoot` in `meitar/index.ts`, `ShtootMessagingService` ("reacted ❤️" in place of the
+   decrypted text), `_notify` in `shtoot-peh.js`. Tested meitar in its image against a throwaway Kafka, with a
+   stand-in for FCM that logs what it would send: a reaction pushes only to the target's sender, with `reaction`; a
+   removal, a reaction to your own shtoot and one to an unknown ID push nothing; a reply pushes as a message; a
+   reaction to a shtoot from before meitar started finds its sender; in a group, only the target's sender. Android is
+   compiled with the release build.
 5. **Release:** deploy ozen and meitar to michaelserv and the Micro (ozen first: apps that send the fields need it),
    push peh, build Android.
 

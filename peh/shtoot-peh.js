@@ -432,9 +432,11 @@ class ShtootPeh extends HTMLElement {
   }
 
   _notify(shtoot) {
-    if (shtoot._replay || shtoot.reaction != null) return;
+    if (shtoot._replay) return;
+    // A reaction only to its target's sender, and not a removal (see REACTIONS.md).
+    if (shtoot.reaction != null && (!shtoot.reaction || this.shtoots.find(s => s.ID === shtoot.ref)?.userID !== this.userID)) return;
     if ('Notification' in window && Notification.permission === 'granted' && shtoot.userID !== this.userID && shtoot.timestamp > this.connectedAt) {
-      const body = shtoot._unreadable || shtoot.text || (shtoot.media ? '📷 Photo' : '');
+      const body = shtoot.reaction ? `reacted ${shtoot.reaction}` : shtoot._unreadable || shtoot.text || (shtoot.media ? '📷 Photo' : '');
       const options = {
         body: shtoot._sigBad || this._unsignedAfterSigned(shtoot) ? `${body}\n⚠️ ${SIG_WARNING}` : body,
         tag: shtoot.ID
