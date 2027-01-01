@@ -81,6 +81,11 @@ empty message (and Android shows an empty push as "New message"). Only internal 
 1. **ozen:** the fields in `typeDefs.ts`, `createShtoot`'s checks, carried through in `shtoot-said` (the consumer
    already passes unknown fields through; it checks their types like `media`'s). Test: a reaction to a shtoot in another space, to a
    reaction, and with text are refused; a good one comes back on the subscription with both fields.
+   **Done:** `typeDefs.ts`, `entities.ts`, `createShtoot` and the consumer. Tested locally against a throwaway Kafka:
+   20 cases (reactions, replies, removals, a ZWJ emoji, public spaces, photo replies; and refused: another space,
+   public from a space, to a reaction, unknown ref, with text, without ref, with a photo, too long, empty text), both
+   fields on the subscription and the query, and again after a restart rebuilt ozen from the topic. Not deployed:
+   it ships with step 5.
 2. **peh, showing:** the subscription asks for `reaction ref`; `listed` in `history.js` keeps them, so the history
    store and sync carry them. Chips under their target, the quote strip on replies, reactions kept out of the list,
    unread, the regesh emoji and the space order. Test with reactions and replies produced by hand.

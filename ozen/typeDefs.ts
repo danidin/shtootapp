@@ -16,6 +16,10 @@ export const typeDefs = gql`
     media: Media
     # The sender's signature (see IDENTITY.md). ozen passes it through; clients verify it.
     sig: String
+    # A reaction (one emoji; empty removes it) to the shtoot ref names, or the shtoot a reply answers
+    # (see REACTIONS.md). Neither is encrypted or signed.
+    reaction: String
+    ref: ID
   }
 
   # A photo stored in ayin (see MEDIA.md). id is the SHA-256 of the stored file.
@@ -39,7 +43,7 @@ export const typeDefs = gql`
 
   type Mutation {
     createUser(email: String!, displayName: String!): User!
-    createShtoot(userID: ID!, text: String!, space: String, mediaId: ID, sig: String): Shtoot!
+    createShtoot(userID: ID!, text: String!, space: String, mediaId: ID, sig: String, reaction: String, ref: ID): Shtoot!
     createService(pathToContract: String!): Service!
   }
 

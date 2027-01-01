@@ -41,7 +41,7 @@ export const resolvers = {
       return user;
     },
     // The `userID` argument is ignored: the sender is the signed-in user.
-    createShtoot: async (_: any, { text, space: rawSpace, mediaId, sig }: { text: string, space?: string, mediaId?: string, sig?: string }, context: { user?: { email: string } }) => {
+    createShtoot: async (_: any, { text, space: rawSpace, mediaId, sig, reaction, ref }: { text: string, space?: string, mediaId?: string, sig?: string, reaction?: string, ref?: string }, context: { user?: { email: string } }) => {
       if (!context.user) throw new GraphQLError('Authentication required', { extensions: { code: 'UNAUTHENTICATED' } });
       const space = normalizeSpace(rawSpace);
       if (!canSee(space, context.user.email)) {
@@ -52,10 +52,22 @@ export const resolvers = {
       if (mediaId != null && !/^[0-9a-f]{64}$/.test(mediaId)) {
         throw new GraphQLError('Not a media id', { extensions: { code: 'BAD_USER_INPUT' } });
       }
+      // Reactions and replies (see REACTIONS.md): the target is a shtoot in this space, and not a reaction.
+      const badInput = (message: string) => new GraphQLError(message, { extensions: { code: 'BAD_USER_INPUT' } });
+      if (ref != null) {
+        const target = shtoots.find(s => s.ID === ref);
+        if (!target || normalizeSpace(target.space) !== space || target.reaction != null) throw badInput('Not a shtoot to react or reply to');
+      }
+      if (reaction != null && (ref == null || [...reaction].length > 16)) throw badInput('Not a reaction');
+      if ((text === '') !== (reaction != null || mediaId != null) || (reaction != null && mediaId != null)) {
+        throw badInput('A shtoot has text or a photo; a reaction has neither');
+      }
       const shtoot: Shtoot = { ID: generateID(), userID: context.user.email, text, timestamp: 0, space: space || '' };
       // Passed through unchecked: ayin grants the space access only if the sender stored the file.
       if (mediaId) shtoot.media = { id: mediaId };
       if (sig) shtoot.sig = sig;
+      if (reaction != null) shtoot.reaction = reaction;
+      if (ref != null) shtoot.ref = ref;
       // meitar sends the push notifications when it consumes this event.
       await sendShtootSaidEvent(shtoot);
       return shtoot;

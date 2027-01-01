@@ -15,6 +15,10 @@ export interface Shtoot {
   // The sender's signature, made on their device (see IDENTITY.md). Passed through unchecked:
   // clients verify it, since the server is what it protects against.
   sig?: string;
+  // A reaction (one emoji; empty removes the sender's reaction) to the shtoot ref names, or the shtoot a reply
+  // answers (see REACTIONS.md). Neither is encrypted or signed.
+  reaction?: string;
+  ref?: string;
 }
 
 export interface Service {
