@@ -357,7 +357,7 @@ class ShtootPeh extends HTMLElement {
       if (!img) {
         const el = e.target.closest('.shtoot');
         // Not a link, and not the end of selecting text with the mouse.
-        if (el && !e.target.closest('a') && !String(getSelection())) this._openPicker(el);
+        if (el && !e.target.closest('a') && !String(getSelection()) && el.dataset.id !== this._closedFor) this._openPicker(el);
         return;
       }
       viewer.querySelector('img').src = img.src;
@@ -589,8 +589,12 @@ class ShtootPeh extends HTMLElement {
       this._closePicker();
     });
     // Any other tap, a scroll or Escape closes the row.
+    // _closedFor: the message whose row this tap closed, so the click that follows doesn't open it again.
     this.shadowRoot.addEventListener('pointerdown', (e) => {
-      if (!this.pickerEl.hidden && !e.composedPath().includes(this.pickerEl)) this._closePicker();
+      this._closedFor = null;
+      if (this.pickerEl.hidden || e.composedPath().includes(this.pickerEl)) return;
+      this._closedFor = this.pickerEl.dataset.id;
+      this._closePicker();
     }, true);
     this.listEl.addEventListener('scroll', () => this._closePicker());
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { this._closePicker(); this._cancelReply(); } });
