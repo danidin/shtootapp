@@ -53,7 +53,7 @@ class ShtootSpaceSelector extends HTMLElement {
   _getSpaces() {
     const spaces = new Set();
     this.shtoots.forEach(s => {
-      if (!s.space) return;
+      if (!s.space || s.reaction != null) return; // a reaction doesn't move its space (see REACTIONS.md)
       spaces.delete(s.space);
       spaces.add(s.space);
     });

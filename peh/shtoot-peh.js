@@ -27,6 +27,11 @@ const HOME_SUCCESSES = 4;
 const SITE_CHECK_EVERY = 15_000;
 
 // The parsed envelope of an encrypted shtoot's text, or null.
+// The reaction row (see REACTIONS.md).
+const REACTIONS = ['❤️', '😂', '👍', '😮', '😢', '🙏'];
+// How long a touch is held to reply, and how long after it a click or contextmenu belongs to it.
+const HOLD_MS = 500, AFTER_HOLD_MS = 800;
+
 const envelopeOf = (text) => {
   try {
     const parsed = JSON.parse(text);
@@ -93,6 +98,23 @@ class ShtootPeh extends HTMLElement {
           textarea { resize: none; }
         }
         .meta { font-size: 0.8em; color: #888; margin-top: 4px; }
+        .quote { border-inline-start: 3px solid light-dark(#90caf9, #4a7bb0); padding: 2px 6px; margin-bottom: 4px; font-size: 0.85em; color: light-dark(#555, #aaa); background: light-dark(#f5f5f5, #262626); border-radius: 2px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+        .chip { font-size: 0.85em; padding: 0 6px; border-radius: 10px; border: 1px solid light-dark(#ddd, #444); background: light-dark(#fafafa, #2a2a2a); }
+        .chip.mine { border-color: light-dark(#1e88e5, #6ab0ff); background: light-dark(#e3f2fd, #1e3a5f); }
+        @keyframes flash { from { background: light-dark(#fff59d, #5d5a1e); } }
+        .shtoot.flash { animation: flash 1.2s ease-out; }
+        .chip { cursor: pointer; }
+        /* On phones a hold replies (see REACTIONS.md), so it doesn't select text: Copy is in the reply strip. */
+        @media (pointer: coarse) { .shtoot { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; } }
+        .picker { position: fixed; z-index: 10; display: flex; gap: 2px; padding: 4px; border-radius: 22px; background: light-dark(white, #2a2a2a); box-shadow: 0 2px 10px rgba(0,0,0,0.25); }
+        .picker[hidden] { display: none; }
+        .picker button { width: 40px; height: 40px; margin: 0; padding: 0; font-size: 22px; background: none; border-radius: 50%; }
+        .picker button.mine { background: light-dark(#e3f2fd, #1e3a5f); }
+        .replying { display: flex; align-items: center; gap: 4px; border-inline-start: 3px solid light-dark(#90caf9, #4a7bb0); padding-inline-start: 6px; font-size: 0.85em; color: light-dark(#555, #aaa); }
+        .replying[hidden] { display: none; }
+        .replying-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .composer .replying button { flex: none; width: auto; margin: 0; padding: 2px 8px; border-radius: 4px; color: light-dark(#0066cc, #6ab0ff); }
         .loading { color: #888; font-size: 0.9em; padding: 4px 6px; }
         .error { color: red; font-size: 0.9em; }
         .warn { color: red; font-size: 0.85em; margin-left: 4px; }
@@ -222,6 +244,11 @@ class ShtootPeh extends HTMLElement {
       <div class="loading" hidden>Loading messages…</div>
       <div class="keychange" hidden></div>
       <div class="composer">
+        <div class="replying" hidden>
+          <div class="replying-text" dir="auto"></div>
+          <button class="copy">Copy</button>
+          <button class="cancel-reply" aria-label="Cancel reply">✕</button>
+        </div>
         <div class="preview" hidden>
           <img alt="Photo to send">
           <button class="remove" aria-label="Remove photo">✕</button>
@@ -241,6 +268,7 @@ class ShtootPeh extends HTMLElement {
       <button class="send">Send</button>
       <div class="error"></div>
       <div class="viewer" hidden><img alt=""></div>
+      <div class="picker" hidden>${REACTIONS.map(e => `<button data-emoji="${e}">${e}</button>`).join('')}</div>
 
       <div class="key-setup" id="key-setup">
         <div class="key-setup-card">
@@ -273,6 +301,8 @@ class ShtootPeh extends HTMLElement {
     window.addEventListener('shtoot-space', () => {
       this.waitingForSpace = false;
       this.space = this._getSpaceFromRoute();
+      this._closePicker();
+      this._cancelReply();
       // History was left encrypted until the space was known: decrypt this space's.
       this.shtoots.filter(s => s._deferred && this._inSpace(s)).forEach(s => this._prepare(s));
       this._scheduleRender();
@@ -308,9 +338,28 @@ class ShtootPeh extends HTMLElement {
     this.shadowRoot.querySelector('.remove').onclick = () => this._clearAttachment();
     const viewer = this.shadowRoot.querySelector('.viewer');
     viewer.onclick = () => { viewer.hidden = true; };
+    this._setUpReactions();
     this.listEl.addEventListener('click', (e) => {
+      if (Date.now() - this._heldAt < AFTER_HOLD_MS) return; // the end of a hold
+      const chip = e.target.closest('.chip');
+      if (chip) return this._react(chip.closest('.shtoot').dataset.id, chip.dataset.emoji);
+      const quote = e.target.closest('.quote');
+      if (quote) {
+        const original = [...this.listEl.querySelectorAll('.shtoot')].find(el => el.dataset.id === quote.dataset.ref);
+        if (!original) return;
+        original.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        original.classList.remove('flash');
+        void original.offsetWidth; // restarts the animation
+        original.classList.add('flash');
+        return;
+      }
       const img = e.target.closest('.photo img');
-      if (!img) return;
+      if (!img) {
+        const el = e.target.closest('.shtoot');
+        // Not a link, and not the end of selecting text with the mouse.
+        if (el && !e.target.closest('a') && !String(getSelection())) this._openPicker(el);
+        return;
+      }
       viewer.querySelector('img').src = img.src;
       viewer.hidden = false;
     });
@@ -383,7 +432,7 @@ class ShtootPeh extends HTMLElement {
   }
 
   _notify(shtoot) {
-    if (shtoot._replay) return;
+    if (shtoot._replay || shtoot.reaction != null) return;
     if ('Notification' in window && Notification.permission === 'granted' && shtoot.userID !== this.userID && shtoot.timestamp > this.connectedAt) {
       const body = shtoot._unreadable || shtoot.text || (shtoot.media ? '📷 Photo' : '');
       const options = {
@@ -449,8 +498,17 @@ class ShtootPeh extends HTMLElement {
     this.loadingEl.textContent = preparing ? 'Loading messages…' : 'Connecting…';
     this.loadingEl.hidden = !preparing && this.connected;
     if (this.waitingForSpace) return;
-    const filtered = this.shtoots.filter(s => this._inSpace(s) && !s._pending && !s._deferred && !s._replay);
+    const inSpace = this.shtoots.filter(s => this._inSpace(s) && !s._replay);
+    const filtered = inSpace.filter(s => !s._pending && !s._deferred && s.reaction == null);
     const oneToOne = this._is1to1Space(this.space);
+    const reactions = this._reactionsByTarget(inSpace);
+    const byID = new Map(inSpace.map(s => [s.ID, s]));
+    // Kept at the bottom if it was there (or it's another space, or we just sent), else where it was: a reaction to an
+    // older message re-renders the list without moving it.
+    const { scrollTop, scrollHeight, clientHeight } = this.listEl;
+    const toBottom = scrollHeight - scrollTop - clientHeight < 40 || this._renderedSpace !== this.space || this._sentSince;
+    this._renderedSpace = this.space;
+    this._sentSince = false;
     this.listEl.innerHTML = filtered.map(s => {
       const mine = s.userID === this.userID;
       // The sender is only news in a group: in 1:1 it's whoever isn't you.
@@ -465,14 +523,181 @@ class ShtootPeh extends HTMLElement {
       }
       if (s._sigBad || this._unsignedAfterSigned(s)) displayText += `<span class="sigwarn">${SIG_WARNING}</span>`;
       const photo = s.media ? `<div class="photo" data-media="${this._escapeHtml(s.media.id)}"></div>` : '';
-      return `<div class="shtoot${mine ? ' mine' : ''}">
+      return `<div class="shtoot${mine ? ' mine' : ''}" data-id="${this._escapeHtml(s.ID)}">
+        ${s.ref != null ? this._quote(byID.get(s.ref), s.ref) : ''}
         ${displayText ? `<div dir="auto">${displayText}</div>` : ''}
         ${photo}
+        ${this._chips(reactions.get(s.ID))}
         <div class="meta">${sender}${new Date(Number(s.timestamp)).toLocaleString()}</div>
       </div>`;
     }).join('');
-    this.listEl.scrollTop = this.listEl.scrollHeight;
+    this.listEl.scrollTop = toBottom ? this.listEl.scrollHeight : scrollTop;
     this.listEl.querySelectorAll('.photo').forEach(el => this._showPhoto(el));
+  }
+
+  // Reactions (see REACTIONS.md): per target ID, a Map of each reactor's emoji. A reactor's newest reaction, in
+  // Partzoof order, replaces their earlier one; an empty one removes it.
+  _reactionsByTarget(shtoots) {
+    const byTarget = new Map();
+    for (const s of shtoots) {
+      if (s.reaction == null || s.ref == null) continue;
+      if (!byTarget.has(s.ref)) byTarget.set(s.ref, new Map());
+      const reactors = byTarget.get(s.ref);
+      reactors.delete(s.userID); // so the order is of each reactor's latest
+      if (s.reaction) reactors.set(s.userID, s.reaction);
+    }
+    return byTarget;
+  }
+
+  // Each emoji and how many chose it, in the order first chosen; yours highlighted.
+  _chips(reactors) {
+    if (!reactors?.size) return '';
+    const counts = new Map();
+    for (const [who, emoji] of reactors) {
+      const c = counts.get(emoji) ?? { n: 0, mine: false };
+      c.n++;
+      c.mine ||= who === this.userID;
+      counts.set(emoji, c);
+    }
+    return `<div class="chips">${[...counts].map(([emoji, { n, mine }]) =>
+      `<span class="chip${mine ? ' mine' : ''}" data-emoji="${this._escapeHtml(emoji)}">${this._escapeHtml(emoji)}${n > 1 ? ` ${n}` : ''}</span>`
+    ).join('')}</div>`;
+  }
+
+  // The strip above a reply: the original's sender and first line. Tapping it scrolls to the original.
+  _quote(target, ref) {
+    return `<div class="quote" data-ref="${this._escapeHtml(ref)}" dir="auto">${this._quoteHtml(target)}</div>`;
+  }
+
+  _quoteHtml(target) {
+    if (!target || target._pending || target._deferred) return 'Original message';
+    const who = target.userID === this.userID ? 'You' : target.userID;
+    const text = target._unreadable || target.text.split('\n').find(l => l.trim()) || (target.media ? '📷 Photo' : '');
+    return `<b>${this._escapeHtml(who)}</b> ${this._escapeHtml(text)}`;
+  }
+
+  // Tap a message for the reaction row, hold it (right-click on a computer) to reply. See REACTIONS.md.
+  _setUpReactions() {
+    this.pickerEl = this.shadowRoot.querySelector('.picker');
+    this.replyingEl = this.shadowRoot.querySelector('.replying');
+    this._heldAt = 0;
+    this.pickerEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('button');
+      if (btn) this._react(this.pickerEl.dataset.id, btn.dataset.emoji);
+      this._closePicker();
+    });
+    // Any other tap, a scroll or Escape closes the row.
+    this.shadowRoot.addEventListener('pointerdown', (e) => {
+      if (!this.pickerEl.hidden && !e.composedPath().includes(this.pickerEl)) this._closePicker();
+    }, true);
+    this.listEl.addEventListener('scroll', () => this._closePicker());
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { this._closePicker(); this._cancelReply(); } });
+
+    // A hold: Android's WebView and Chrome also send contextmenu for it, but not every browser does.
+    let hold = null;
+    const cancelHold = () => { clearTimeout(hold?.timer); hold = null; };
+    this.listEl.addEventListener('touchstart', (e) => {
+      const el = e.target.closest('.shtoot');
+      if (!el || e.touches.length > 1 || e.target.closest('a')) return cancelHold();
+      const { clientX: x, clientY: y } = e.touches[0];
+      hold = { x, y, timer: setTimeout(() => { this._heldAt = Date.now(); hold = null; this._startReply(el.dataset.id); }, HOLD_MS) };
+    }, { passive: true });
+    this.listEl.addEventListener('touchmove', (e) => {
+      if (hold && Math.hypot(e.touches[0].clientX - hold.x, e.touches[0].clientY - hold.y) > 10) cancelHold();
+    }, { passive: true });
+    this.listEl.addEventListener('touchend', cancelHold);
+    this.listEl.addEventListener('touchcancel', cancelHold);
+    this.listEl.addEventListener('contextmenu', (e) => {
+      const el = e.target.closest('.shtoot');
+      if (!el || e.target.closest('a')) return; // a link keeps the browser's menu
+      e.preventDefault();
+      if (Date.now() - this._heldAt < AFTER_HOLD_MS) return; // the hold already started the reply
+      cancelHold();
+      this._heldAt = Date.now();
+      this._startReply(el.dataset.id);
+    });
+
+    this.replyingEl.querySelector('.cancel-reply').onclick = () => this._cancelReply();
+    const copyBtn = this.replyingEl.querySelector('.copy');
+    copyBtn.onclick = async () => {
+      const target = this.shtoots.find(s => s.ID === this._replyTo);
+      if (!target || target._unreadable) return;
+      await this._copy(target.text);
+      copyBtn.textContent = 'Copied';
+      setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1500);
+    };
+  }
+
+  _openPicker(el) {
+    const mine = this._myReaction(el.dataset.id);
+    this.pickerEl.querySelectorAll('button').forEach(b => b.classList.toggle('mine', b.dataset.emoji === mine));
+    this.pickerEl.dataset.id = el.dataset.id;
+    this.pickerEl.hidden = false;
+    // Above the message, or below it if there's no room; within the window.
+    const r = el.getBoundingClientRect(), p = this.pickerEl.getBoundingClientRect();
+    const top = r.top - p.height - 4 >= 0 ? r.top - p.height - 4 : r.bottom + 4;
+    const left = Math.max(4, Math.min(el.classList.contains('mine') ? r.right - p.width : r.left, innerWidth - p.width - 4));
+    Object.assign(this.pickerEl.style, { top: `${top}px`, left: `${left}px` });
+  }
+
+  _closePicker() {
+    if (this.pickerEl) this.pickerEl.hidden = true;
+  }
+
+  // This user's current reaction to a shtoot, or ''.
+  _myReaction(id) {
+    return this._reactionsByTarget(this.shtoots.filter(s => s.ref === id && !s._replay)).get(id)?.get(this.userID) ?? '';
+  }
+
+  // Reacts with emoji, or removes the reaction if it's the one already there. Not encrypted, even in 1:1: no text.
+  async _react(id, emoji) {
+    if (!id || !emoji) return;
+    this.errorEl.textContent = '';
+    try {
+      const reaction = this._myReaction(id) === emoji ? '' : emoji;
+      const space = this.space || '';
+      const myKeys = this.cryptoKeys || await getStoredKeys(this.userID);
+      const sig = myKeys ? await signShtoot(myKeys, { from: this.userID, space, text: '', mediaId: null }) : null;
+      await gql(this.apiUrl, this.jwt,
+        `mutation($userID: ID!, $space: String, $sig: String, $reaction: String, $ref: ID) {
+          createShtoot(userID: $userID, text: "", space: $space, sig: $sig, reaction: $reaction, ref: $ref) { ID }
+        }`,
+        { userID: this.userID, space, sig, reaction, ref: id });
+    } catch (err) {
+      this.errorEl.textContent = err.message || String(err);
+    }
+  }
+
+  _startReply(id) {
+    const target = this.shtoots.find(s => s.ID === id);
+    if (!target) return;
+    this._closePicker();
+    this._replyTo = id;
+    this.replyingEl.querySelector('.replying-text').innerHTML = this._quoteHtml(target);
+    this.replyingEl.querySelector('.copy').hidden = !!target._unreadable || !target.text;
+    this.replyingEl.hidden = false;
+    this.textarea.focus();
+  }
+
+  _cancelReply() {
+    this._replyTo = null;
+    if (this.replyingEl) this.replyingEl.hidden = true;
+  }
+
+  async _copy(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (_) {
+      // Older WebViews: copy from a hidden textarea.
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
   }
 
   // Fills a shtoot's photo box. Each photo is fetched once per page (the session
@@ -627,7 +852,7 @@ class ShtootPeh extends HTMLElement {
             id: '1',
             type: 'subscribe',
             payload: {
-              query: `subscription($after: ID) { shtootAdded(after: $after) { ID userID text timestamp space media { id } sig } }`,
+              query: `subscription($after: ID) { shtootAdded(after: $after) { ID userID text timestamp space media { id } sig reaction ref } }`,
               variables: { after: this.shtoots.at(-1)?.ID ?? null },
             }
           }));
@@ -1136,11 +1361,14 @@ class ShtootPeh extends HTMLElement {
       }
       const space = this.space || '';
       const sig = myKeys ? await signShtoot(myKeys, { from: this.userID, space, text, mediaId }) : null;
+      const ref = this._replyTo;
+      this._sentSince = true; // our shtoot may come back before createShtoot returns
       await gql(this.apiUrl, this.jwt,
-        `mutation($userID: ID!, $text: String!, $space: String, $mediaId: ID, $sig: String) {
-          createShtoot(userID: $userID, text: $text, space: $space, mediaId: $mediaId, sig: $sig) { ID }
+        `mutation($userID: ID!, $text: String!, $space: String, $mediaId: ID, $sig: String, $ref: ID) {
+          createShtoot(userID: $userID, text: $text, space: $space, mediaId: $mediaId, sig: $sig, ref: $ref) { ID }
         }`,
-        { userID: this.userID, text, space, mediaId, sig });
+        { userID: this.userID, text, space, mediaId, sig, ref });
+      if (this._replyTo === ref) this._cancelReply();
       this.textarea.value = '';
       if (attachment && this.attachment === attachment) this._clearAttachment();
     } catch (err) {

@@ -89,8 +89,21 @@ empty message (and Android shows an empty push as "New message"). Only internal 
 2. **peh, showing:** the subscription asks for `reaction ref`; `listed` in `history.js` keeps them, so the history
    store and sync carry them. Chips under their target, the quote strip on replies, reactions kept out of the list,
    unread, the regesh emoji and the space order. Test with reactions and replies produced by hand.
+   **Done:** the subscription and `listed` carry both fields; `_reactionsByTarget`, `_chips` and `_quote` in
+   `shtoot-peh.js`; reactions aren't listed, notified or counted in the space order; tapping a quote scrolls to the
+   original and flashes it. There is no unread count to keep them out of. Tested in a browser with two users in a 1:1
+   space: a ❤️ from each (one changed from 👍) shows `❤️ 2`, mine highlighted; a 😂 added then removed shows nothing;
+   the reply's strip shows "You hello there" to the sender and the sender's email to the other; all the same after a
+   reload, from the device's store.
 3. **peh, sending:** the reaction row on tap, the reply strip on hold or right-click with Copy, sending with
    `reaction`/`ref`, the toggle. Test on a phone-sized window and a computer.
+   **Done:** `_setUpReactions`, `_openPicker`, `_react`, `_startReply` and `_copy` in `shtoot-peh.js`. A hold is a
+   500 ms touch timer, and also `contextmenu` (Android and Chrome send it for a hold; a computer for a right-click),
+   whichever comes first. A reaction is sent signed with empty text, never encrypted. The list now stays where it is
+   when it re-renders, unless it was at the bottom, the space changed or we just sent: otherwise our own reaction to
+   an older message would jump to the bottom. Tested in a browser, a phone with touch and a computer: tap, pick,
+   toggle, chip tap, Escape, hold, Copy (to the clipboard), a reply arriving encrypted and signed with its quote,
+   right-click, ✕, and the scroll. Still to see on a real phone: the hold in Android's WebView.
 4. **meitar and notifications:** the reaction data in the push, pushed only to the target's sender; Android's and
    the web's "reacted" line. Test: a reaction pushes once to the target's sender, a removal pushes nothing.
 5. **Release:** deploy ozen and meitar to michaelserv and the Micro (ozen first: apps that send the fields need it),

@@ -55,8 +55,8 @@ const unseal = async (key, { iv, ct }) =>
   new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct));
 
 // What the list keeps of a shtoot: what ozen sent, before decryption.
-export const listed = ({ ID, userID, text, timestamp, space, media, sig }) =>
-  ({ ID, userID, text, timestamp, space, media, sig });
+export const listed = ({ ID, userID, text, timestamp, space, media, sig, reaction, ref }) =>
+  ({ ID, userID, text, timestamp, space, media, sig, reaction, ref });
 
 // List entries are batches, keyed by the position of their first shtoot, so the
 // next position is the last batch's plus its length.
