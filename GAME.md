@@ -131,6 +131,15 @@ sites.
    a leave and the idle end.
 4. **peh, the game:** 🚀, the bar, the game screen (swipe, tap, drawing, siren), the WebSocket to the site's irun
    (`IRUN_URL` in `config.js`). Tested with two browsers, one with touch.
+   **Done:** `peh/shtoot-game.js` (`<shtoot-game>`, above the messages in `index.html`). The attacker sees the first
+   40% of the arc while swiping; a swipe counts from 20 px, and from there its length is where it lands (the whole
+   street over 60% of the screen's shorter side). The defender's own runs are drawn at once, before irun sends them
+   back. Figures and shelters are drawn 1.6 times their size, to be seen on a phone (the rules use the real sizes);
+   inside a shelter the defender isn't drawn and the shelter is outlined. Each player keeps the final screen until
+   they tap Close, which leaves the game and puts "You won 3–1" in the bar. Tested with two browsers, a phone with
+   touch and a computer with the mouse, against irun, ozen and kis run locally: Play, Waiting and Join; a lob and
+   the defender reaching a shelter (their point); quick rounds to 3–1 with the roles swapping; Close on each side;
+   a new game while the other still had the old result open; Leave closing both screens.
 5. **meitar and Android:** the invite push; `ShtootMessagingService` shows `type: 'game'` and opens the space.
 6. **Release:** deploy both sites (irun, meitar), push peh, build Android.
 

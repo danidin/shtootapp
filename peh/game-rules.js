@@ -113,7 +113,9 @@ export function gameState(events, now) {
       const x = defenderAt(state.layout.start, state.runs, impact);
       const sheltered = inShelter(state.layout.shelters, x);
       const hit = !sheltered && Math.abs(x - impactX) < WORLD.blast;
-      state.results.push({ round: state.round, attacker: state.attacker, hit, sheltered, impactX, defenderX: x });
+      // With the round's layout, launch and runs, to show it while the next one waits.
+      state.results.push({ round: state.round, attacker: state.attacker, hit, sheltered, impactX, defenderX: x,
+        layout: state.layout, launch: state.launch, runs: state.runs });
       const scorer = hit ? state.attacker : state.defender;
       state.score[scorer] = (state.score[scorer] || 0) + 1;
       if (state.score[scorer] >= WIN) {

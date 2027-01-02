@@ -77,7 +77,9 @@ test('round 1: the first joiner aims; a hit scores for them', () => {
   assert.equal(impact, 3000 + SIREN_MS + flight(45, x / 100).duration);
   s = gameState(events, impact + 10);
   assert.equal(s.phase, 'result');
-  assert.deepEqual(s.results[0], { round: 1, attacker: A, hit: true, sheltered: false, impactX: x, defenderX: x });
+  const { round, attacker, hit, sheltered, impactX, defenderX, layout: l, launch } = s.results[0];
+  assert.deepEqual({ round, attacker, hit, sheltered, impactX, defenderX }, { round: 1, attacker: A, hit: true, sheltered: false, impactX: x, defenderX: x });
+  assert.deepEqual([l, launch.impact], [layout(G, 1), impact]);
   assert.deepEqual(s.score, { [A]: 1 });
   s = gameState(events, impact + ROUND_GAP_MS);
   assert.deepEqual([s.phase, s.round, s.attacker, s.defender], ['aiming', 2, B, A]);
