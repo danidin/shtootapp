@@ -78,8 +78,9 @@ sites.
 ## meitar
 
 - On a `game-joined` that starts a game (a new `game` ID), a push to the other member: `type: 'game'`, with `game`,
-  `space` and `senderID`. Android shows "wants to play 🚀" and opens the space; the web does the same while the page
-  is open.
+  `space` and `senderID`. Android shows "wants to play 🚀" and opens the space. The web, which gets no pushes,
+  shows the same notification from irun's event while the page is open, unless that space is on screen (the bar
+  asks); tapping it brings the page forward, as for messages.
 - A game is pushed once, and not at all if it's more than a minute old by the time meitar reads it.
 
 ## The app
@@ -141,6 +142,12 @@ sites.
    the defender reaching a shelter (their point); quick rounds to 3–1 with the roles swapping; Close on each side;
    a new game while the other still had the old result open; Leave closing both screens.
 5. **meitar and Android:** the invite push; `ShtootMessagingService` shows `type: 'game'` and opens the space.
+   **Done:** meitar's token reader notes the offset of each game's first `game-joined`; the pusher sends the invite
+   only for that one. Android adds "wants to play 🚀" to the space's notification, which opens the space. Tested
+   with a local Kafka and meitar with a stand-in for FCM that records each send: a start pushed once, to the other
+   member only; the second join, a launch and a start two minutes old pushed nothing; after a restart, nothing again,
+   and a repeated join of the old game nothing; shtoots still pushed. The web notification, tested in two browsers:
+   shown when the other space is on screen, not when this one is.
 6. **Release:** deploy both sites (irun, meitar), push peh, build Android.
 
 ## Decisions

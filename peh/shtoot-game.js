@@ -134,7 +134,20 @@ class ShtootGame extends HTMLElement {
       this.pending = this.pending.filter(p => !(p.game === value.game && p.x === value.x));
     }
     if (key === 'game-launched') this.launching = false;
+    if (key === 'game-joined' && g.events.length === 1) this._invited(value);
     this._update();
+  }
+
+  // The other member started a game: a notification, as on Android (which gets it from meitar), unless this space is
+  // on screen, where the bar asks. Not for a game over a minute old, which irun may still send after a reload.
+  async _invited({ game, space, email, at }) {
+    if (email === this.userID || at < this.now() - 60000) return;
+    if (document.visibilityState === 'visible' && this._space()?.space === space) return;
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const options = { body: 'wants to play 🚀', tag: `game-${game}` };
+    const registration = await navigator.serviceWorker?.getRegistration().catch(() => null);
+    if (registration) registration.showNotification(email, options);
+    else try { new Notification(email, options); } catch (_) {}
   }
 
   now() {

@@ -1,5 +1,5 @@
-// meitar: the notifications service. Consumes Partzoof events and sends FCM push notifications, and takes the app's
-// FCM token registrations (see FCM.md).
+// meitar: the notifications service. Consumes Partzoof events and sends FCM push notifications (shtoots, reactions and
+// game invites), and takes the app's FCM token registrations (see FCM.md).
 import express from 'express';
 import confluentKafka from '@confluentinc/kafka-javascript';
 import { initFcm, isFcmReady, sendToTokens } from './fcm.js';
@@ -55,6 +55,12 @@ interface Shtoot {
 // Who sent each shtoot, by ID, read by the token reader: a reaction is pushed to the sender of the shtoot it's for.
 const senders = new Map<string, string>();
 
+// The offset of the game-joined event that started each game (see GAME.md), read by the token reader: only that one
+// sends the invite.
+const gameStarts = new Map<string, number>();
+// An invite more than this old when meitar reads it isn't pushed: the game has likely been given up on.
+const MAX_INVITE_AGE = 60 * 1000;
+
 // FCM refuses data over 4096 bytes as an invalid argument, which sendToTokens takes
 // for a dead token and removes. So a payload that would go over is left out (with
 // room to spare), and the app says "New message" (or "📷 Photo") instead. Encrypted
@@ -91,14 +97,30 @@ const pushShtoot = async (shtoot: Shtoot) => {
       reaction: reaction ?? '',
     };
     if (dataSize(data) > FCM_DATA_BUDGET) data.payload = '';
-    const result = await sendToTokens(tokens, data);
-    // Applied when the event comes back from Partzoof, like every other change.
-    for (const t of result.invalidTokens) {
-      await producer.send({
-        topic,
-        messages: [{ key: 'fcm-token-removed', value: JSON.stringify({ email: recipient, token: t }) }],
-      }).catch(err => console.error('[meitar] Failed to send fcm-token-removed:', err));
-    }
+    await sendPush(recipient, tokens, data);
+  }
+};
+
+// "Danny wants to play 🚀" to the other member of the 1:1 space a game was started in.
+const pushGame = async (value: any) => {
+  if (!isFcmReady() || typeof value?.space !== 'string' || typeof value?.email !== 'string') return;
+  const members: string[] = value.space.split(',').map((m: string) => m.trim()).filter(Boolean);
+  for (const recipient of members.filter(m => m !== value.email)) {
+    const tokens = Array.from(fcmTokens.get(recipient) || []);
+    if (tokens.length === 0) continue;
+    await sendPush(recipient, tokens,
+      { type: 'game', game: String(value.game), senderID: value.email, space: value.space, targetUser: recipient });
+  }
+};
+
+const sendPush = async (recipient: string, tokens: string[], data: Record<string, string>) => {
+  const result = await sendToTokens(tokens, data);
+  // Applied when the event comes back from Partzoof, like every other change.
+  for (const t of result.invalidTokens) {
+    await producer.send({
+      topic,
+      messages: [{ key: 'fcm-token-removed', value: JSON.stringify({ email: recipient, token: t }) }],
+    }).catch(err => console.error('[meitar] Failed to send fcm-token-removed:', err));
   }
 };
 
@@ -159,6 +181,10 @@ const start = async () => {
       } else if (key === 'shtoot-said') {
         const value = valueStr && parse(key, valueStr);
         if (typeof value?.ID === 'string' && typeof value?.userID === 'string') senders.set(value.ID, value.userID);
+      } else if (key === 'game-joined') {
+        const value = valueStr && parse(key, valueStr);
+        const game = value?.game;
+        if (typeof game === 'string' && !gameStarts.has(game)) gameStarts.set(game, Number(message.offset));
       } else if (key === 'signing-key-published') {
         const value = valueStr && parse(key, valueStr);
         if (value?.kid && value?.publicKey) addSigningKey(value.kid, value.publicKey);
@@ -181,6 +207,14 @@ const start = async () => {
       if (shtoot) {
         await tokensPast(Number(message.offset));
         await pushShtoot(shtoot).catch(err => console.error('[meitar] FCM push failed:', err));
+      }
+      const invite = message.key?.toString() === 'game-joined' && message.value &&
+        Date.now() - Number(message.timestamp) <= MAX_INVITE_AGE && parse('game-joined', message.value.toString());
+      if (invite) {
+        await tokensPast(Number(message.offset));
+        if (gameStarts.get(invite.game) === Number(message.offset)) {
+          await pushGame(invite).catch(err => console.error('[meitar] FCM push failed:', err));
+        }
       }
       await pusher.commitOffsets([{ topic, partition, offset: String(Number(message.offset) + 1) }]);
     },

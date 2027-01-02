@@ -39,7 +39,9 @@ public class ShtootMessagingService extends FirebaseMessagingService {
     public void onMessageReceived(RemoteMessage message) {
         Map<String, String> data = message.getData();
         if (data == null || data.isEmpty()) return;
-        if (!"shtoot".equals(data.get("type"))) return;
+        // A shtoot, or an invite to play the missile game (see GAME.md).
+        boolean game = "game".equals(data.get("type"));
+        if (!game && !"shtoot".equals(data.get("type"))) return;
 
         String space = data.get("space");
         if (MainActivity.isForeground && spacesMatch(space, ShtootBridgePlugin.readCurrentSpace(this))) {
@@ -55,7 +57,8 @@ public class ShtootMessagingService extends FirebaseMessagingService {
 
         // A reaction to one of this user's shtoots has no text to decrypt (see REACTIONS.md).
         String reaction = data.get("reaction");
-        String body = reaction != null && !reaction.isEmpty()
+        String body = game ? "wants to play 🚀"
+                : reaction != null && !reaction.isEmpty()
                 ? "reacted " + reaction
                 : resolveBody(targetUser, payload, "1".equals(data.get("hasMedia")));
         int notificationId = notificationId(space);
