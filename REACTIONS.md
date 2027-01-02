@@ -26,8 +26,9 @@ Two optional fields on `Shtoot`, `createShtoot` and the `shtoot-said` event:
 - **ozen's checks** in `createShtoot`, each a `BAD_USER_INPUT` error:
   - `ref`, if given, is the ID of a shtoot ozen holds, in the same space (normalized).
   - `reaction`, if given, is at most 16 characters (an emoji with its modifiers), and comes with a `ref`.
-  - `text` is empty if and only if there's a reaction (an empty one too) or a photo. A reaction has no text and no
-    photo.
+  - A reaction (an empty one too) has no text and no photo; any other shtoot has text, a photo or both. (The first
+    version required empty text with a photo, which refused every photo with a caption, and every photo in 1:1,
+    whose text carries the photo's key. Fixed on 2027-01-02.)
 - **A reaction can't be the target** of another reaction or a reply. ozen refuses such a `ref`.
 
 ## Rules in the app

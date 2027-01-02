@@ -533,8 +533,14 @@ class ShtootPeh extends HTMLElement {
         <div class="meta">${sender}${new Date(Number(s.timestamp)).toLocaleString()}</div>
       </div>`;
     }).join('');
+    // Photos already shown go back in as they are: new boxes would be 120 px until loaded, and the list, shorter for a
+    // moment, would lose its place (a reaction further up would jump to the bottom).
+    this.listEl.querySelectorAll('.photo').forEach(el => {
+      const shown = this._photoEls.get(el.dataset.media);
+      if (shown && !shown.isConnected) el.replaceWith(shown);
+      else this._showPhoto(el);
+    });
     this.listEl.scrollTop = toBottom ? this.listEl.scrollHeight : scrollTop;
-    this.listEl.querySelectorAll('.photo').forEach(el => this._showPhoto(el));
   }
 
   // Reactions (see REACTIONS.md): per target ID, a Map of each reactor's emoji. A reactor's newest reaction, in
@@ -706,6 +712,9 @@ class ShtootPeh extends HTMLElement {
     }
   }
 
+  // Loaded photo boxes by media id, put back by _renderShtoots.
+  _photoEls = new Map();
+
   // Fills a shtoot's photo box. Each photo is fetched once per page (the session
   // can't go in an <img src>) and kept as a blob URL.
   async _showPhoto(el) {
@@ -732,6 +741,7 @@ class ShtootPeh extends HTMLElement {
       const atBottom = this.listEl.scrollHeight - this.listEl.scrollTop - this.listEl.clientHeight < 40;
       img.onload = () => {
         el.classList.add('loaded');
+        this._photoEls.set(id, el);
         // The photo made the list taller: stay at the newest message.
         if (atBottom) this.listEl.scrollTop = this.listEl.scrollHeight;
       };

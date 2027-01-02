@@ -59,7 +59,8 @@ export const resolvers = {
         if (!target || normalizeSpace(target.space) !== space || target.reaction != null) throw badInput('Not a shtoot to react or reply to');
       }
       if (reaction != null && (ref == null || [...reaction].length > 16)) throw badInput('Not a reaction');
-      if ((text === '') !== (reaction != null || mediaId != null) || (reaction != null && mediaId != null)) {
+      // A reaction has no text and no photo; anything else has text, a photo or both.
+      if (reaction != null ? text !== '' || mediaId != null : text === '' && mediaId == null) {
         throw badInput('A shtoot has text or a photo; a reaction has neither');
       }
       const shtoot: Shtoot = { ID: generateID(), userID: context.user.email, text, timestamp: 0, space: space || '' };
