@@ -21,16 +21,18 @@ and has to reach a shelter before it lands. Roles swap every round; first to 3 p
 
 All in street units: the street runs from x = 0 to 100, the launcher stands at x = −20.
 
-| | Value (tuned in step 3) |
+| | Value (`WORLD` in `peh/game-rules.js`) |
 |---|---|
-| Shelters | 3, each 6 wide, placed from the game's seed, at least 10 apart |
-| Defender's start | from the seed, at least 15 from every shelter |
+| Shelters | 3, each 6 wide, at least 10 apart; new places every round |
+| Defender's start | at least 15 from every shelter (the furthest spot found, in the rare layout with none) |
 | Defender's speed | 4 per second |
 | Blast radius | 8 |
-| Flight | a plain ballistic arc; angle clamped to 15°–80°, power so it lands between x = 0 and 100; about 4 to 15 s |
+| Flight | a plain ballistic arc under gravity 4. The swipe's length (power, 0–1) is where it lands, from x = 0 to 100; its angle, clamped to 25°–75°, how high it flies there. From 2.2 s (flat, short) to 15 s (a high lob to the far end) |
 | Siren | 1.5 s between the launch and lift-off: covers the time the launch takes to reach the defender |
 
-The seed is a hash of the game's ID, so the layout is the same on both phones without being sent.
+The layout comes from a hash of the game's ID and the round, so it's the same on both phones without being sent.
+Even the quickest shot leaves the defender 1.7 s beyond the 2 s it takes to run out of the blast; a shelter needs
+longer shots.
 
 ## Events
 
@@ -53,7 +55,7 @@ module, `peh/game-rules.js`, used by the app:
 - Round *n* starts 4 s after round *n − 1*'s impact (at the second join for round 1). Its attacker is whoever defended
   round *n − 1*.
 - The first `game-launched` of a round from its attacker counts; any other launch is ignored. So is a `game-ran` not
-  from the defender, or at or after the impact.
+  from the defender, before the launch (the defender can't wait in a shelter) or at or after the impact.
 - A `game-left`, or a game with no event for 10 minutes, ends it.
 
 An event that breaks these rules is ignored by everyone alike.
@@ -121,6 +123,12 @@ sites.
    certificates, and each WebSocket refuses a bad token (the generic "Not allowed", closed with 4403).
 3. **`peh/game-rules.js`:** the world from the seed, the flight, the defender's position, the rounds and the score, as
    plain functions of the events. Unit-tested in Node; the constants tuned here.
+   **Done:** `layout`, `flight`, `missileAt`, `defenderAt` and `gameState(events, now)`, which gives the phase
+   (`waiting`, `aiming`, `flying`, `result`, `over`, `ended`), the round, its attacker and defender, the layout, the
+   launch and runs, each round's result and the score. `tests/game-rules.test.mjs` (`node --test tests/`), 12 tests:
+   layouts over 2000 games, flight times and arcs, the quickest shot still escapable, running, waiting, a hit, a
+   shelter reached in time and too late, out of the blast, every ignored move, first to 3 with the roles swapping,
+   a leave and the idle end.
 4. **peh, the game:** 🚀, the bar, the game screen (swipe, tap, drawing, siren), the WebSocket to the site's irun
    (`IRUN_URL` in `config.js`). Tested with two browsers, one with touch.
 5. **meitar and Android:** the invite push; `ShtootMessagingService` shows `type: 'game'` and opens the space.
