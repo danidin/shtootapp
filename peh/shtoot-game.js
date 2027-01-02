@@ -213,7 +213,7 @@ class ShtootGame extends HTMLElement {
   }
 
   _barAction(action) {
-    this._audio(); // a tap: the siren may play later
+    this._audio(); // a tap: the music may play later
     const current = this._current();
     if (action === 'play') this._send({ type: 'join', space: this._space()?.space });
     if (action === 'join' && current) this._send({ type: 'join', game: current.id });
@@ -237,7 +237,7 @@ class ShtootGame extends HTMLElement {
   _hide() {
     this.screenEl.hidden = true;
     cancelAnimationFrame(this._raf);
-    this._siren(false);
+    this._music(false);
     this.gameId = null;
     this.aim = null;
   }
@@ -417,23 +417,25 @@ class ShtootGame extends HTMLElement {
       this._turret(layout.turret, shots.at(-1)?.angle ?? 90, atTurret(layout.turret, dx) ? color : null);
     }
 
-    // The launcher, pointing where it's aimed (or was).
+    // The launcher, pointing where it's aimed (or was), and the wall in front of it.
     const aimShot = this.aim && this._shot();
     const angle = aimShot?.angle ?? launch?.angle ?? 45;
     this._launcher(angle);
+    this._wall();
 
-    // Aiming: the first part of the arc.
+    // Aiming: the first part of the arc, red if it would hit the wall.
     if (aimShot) {
       const f = flight(aimShot.angle, aimShot.power);
       const shown = { liftoff: 0, impact: f.duration, ...f };
-      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.fillStyle = f.wall === null ? 'rgba(255,255,255,0.7)' : 'rgba(255,80,80,0.9)';
       for (let t = 0; t < f.duration * AIM_SHOWN; t += 120) {
         const p = missileAt(shown, t);
         ctx.beginPath(); ctx.arc(this.sx(p.x), this.sy(p.y), 2, 0, Math.PI * 2); ctx.fill();
       }
     }
 
-    // The missile and its trail, the shots, then the blast: on the ground, or in the air if a shot brought it down.
+    // The missile and its trail, the shots, then the blast: on the ground, or in the air if a shot or the wall brought
+    // it down.
     if (launch) {
       const p = missileAt(launch, Math.min(now, launch.end));
       if (p && now < launch.end) {
@@ -479,8 +481,8 @@ class ShtootGame extends HTMLElement {
       }
     }
 
-    // The siren, for the defender and the attacker alike, from the launch to the impact.
-    this._siren(!!(s.phase === 'flying' && s.launch && now < s.launch.end));
+    // The music, for the defender and the attacker alike, from the launch to the end of the round.
+    this._music(!!(s.phase === 'flying' && s.launch && now < s.launch.end), s.launch ? s.launch.end - now : Infinity);
 
     // Words.
     const mine = s.score[me] || 0, theirs = s.score[other] || 0;
@@ -499,12 +501,13 @@ class ShtootGame extends HTMLElement {
     if (s.phase === 'over') return s.winner === me ? 'You won! 🎉' : `${them} won.`;
     if (s.phase === 'result' && last) {
       const iAttacked = last.attacker === me;
+      if (last.walled) return iAttacked ? `Blown up on the wall 🧱 — ${them}'s point.` : 'It hit the wall! 🧱 Your point.';
       if (last.intercepted) return iAttacked ? `${them} shot it down.` : 'Shot it down! 🎯 Your point.';
       if (last.hit) return iAttacked ? 'Caught in the open! 💥 Your point.' : `Caught in the open 💥 — ${them}'s point.`;
       return iAttacked ? `${them} made it to a shelter.` : 'Safe in the shelter! Your point.';
     }
     if (s.phase === 'aiming') {
-      if (s.attacker === me) return this.launching ? 'Launching…' : 'Your turn: swipe up and right to launch';
+      if (s.attacker === me) return this.launching ? 'Launching…' : 'Your turn: swipe up and right to launch, over the wall';
       return `${them} is aiming…`;
     }
     if (s.phase === 'flying') {
@@ -625,6 +628,27 @@ class ShtootGame extends HTMLElement {
     }
   }
 
+  // The wall: as tall as it counts for, in bricks.
+  _wall() {
+    const { ctx } = this;
+    const w = 1.5 * this.scale, h = WORLD.wallHeight * this.scale, px = this.sx(WORLD.wallX), top = this.ground - h;
+    ctx.fillStyle = '#8d4a35';
+    ctx.fillRect(px - w / 2, top, w, h);
+    ctx.strokeStyle = '#5d2f22';
+    ctx.lineWidth = 1;
+    const rows = 6;
+    ctx.beginPath();
+    for (let i = 1; i < rows; i++) {
+      const y = top + h * i / rows;
+      ctx.moveTo(px - w / 2, y); ctx.lineTo(px + w / 2, y);
+    }
+    for (let i = 0; i < rows; i++) {
+      const y = top + h * i / rows, x = px + (i % 2 ? -w / 6 : w / 6);
+      ctx.moveTo(x, y); ctx.lineTo(x, y + h / rows);
+    }
+    ctx.stroke();
+  }
+
   _launcher(angle) {
     const { ctx } = this;
     const k = this.scale * SIZE, px = this.sx(WORLD.launcherX), base = this.ground;
@@ -665,31 +689,70 @@ class ShtootGame extends HTMLElement {
     if (this.audio.state === 'suspended') this.audio.resume();
   }
 
-  // A siren made here (no sound file): a tone rising and falling every 4 s.
-  _siren(on) {
-    if (on === !!this.sirenNodes) return;
+  // Dramatic music made here (no sound files), in D minor at 140 bpm: a driving bass in eighths under brass chords, one a
+  // bar (Dm, B♭, Gm, A), and timpani on the beat; in the last 4 s (left, ms) the drums double and strings join in.
+  _music(on, left = Infinity) {
+    this.musicLeft = left;
+    if (on === !!this.music) return;
     if (!on) {
-      const { osc, gain } = this.sirenNodes;
-      gain.gain.setTargetAtTime(0, this.audio.currentTime, 0.1);
-      osc.stop(this.audio.currentTime + 0.5);
-      this.sirenNodes = null;
+      const { master, timer } = this.music;
+      clearInterval(timer);
+      master.gain.setTargetAtTime(0, this.audio.currentTime, 0.15);
+      setTimeout(() => master.disconnect(), 1500);
+      this.music = null;
       return;
     }
     if (!this.audio) return;
-    const osc = this.audio.createOscillator();
-    const gain = this.audio.createGain();
-    osc.type = 'sawtooth';
-    const t0 = this.audio.currentTime;
-    osc.frequency.setValueAtTime(500, t0);
-    for (let i = 0; i < 20; i++) {
-      osc.frequency.linearRampToValueAtTime(950, t0 + i * 4 + 2);
-      osc.frequency.linearRampToValueAtTime(500, t0 + i * 4 + 4);
-    }
-    gain.gain.setValueAtTime(0.0001, t0);
-    gain.gain.exponentialRampToValueAtTime(0.15, t0 + 0.3);
-    osc.connect(gain).connect(this.audio.destination);
-    osc.start();
-    this.sirenNodes = { osc, gain };
+    const a = this.audio;
+    const master = a.createGain();
+    master.gain.value = 0.6;
+    master.connect(a.destination);
+    const EIGHTH = 60 / 140 / 2;
+    const ROOTS = [38, 34, 31, 33]; // D2, B♭1, G1, A1 (MIDI notes)
+    const CHORDS = [[62, 65, 69], [58, 62, 65], [55, 58, 62], [57, 61, 64]];
+    const BASS = [0, 0, 12, 0, 0, 12, 7, 12]; // above the bar's root
+    const music = this.music = { master, step: 0, next: a.currentTime + 0.05 };
+    // Schedules a little ahead, so the timer's jitter doesn't show.
+    music.timer = setInterval(() => {
+      while (music.next < a.currentTime + 0.2) {
+        const t = music.next, beat = music.step % 8, bar = Math.floor(music.step / 8) % 4;
+        const tense = this.musicLeft < 4000;
+        this._note(master, 'sawtooth', ROOTS[bar] + BASS[beat], t, EIGHTH * 0.85, 0.22, 500);
+        if (beat === 0) for (const n of CHORDS[bar]) this._note(master, 'sawtooth', n, t, EIGHTH * 7.5, 0.06, 1600, 0.06);
+        if (beat % 4 === 0 || (tense && beat % 2 === 0)) this._drum(master, t);
+        if (tense) this._note(master, 'square', CHORDS[bar][beat % 3] + 12, t, EIGHTH * 0.5, 0.03, 3000);
+        music.step++;
+        music.next += EIGHTH;
+      }
+    }, 50);
+  }
+
+  _note(dest, type, midi, t, duration, volume, cutoff, attack = 0.005) {
+    const a = this.audio;
+    const osc = a.createOscillator(), filter = a.createBiquadFilter(), gain = a.createGain();
+    osc.type = type;
+    osc.frequency.value = 440 * 2 ** ((midi - 69) / 12);
+    filter.type = 'lowpass';
+    filter.frequency.value = cutoff;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(volume, t + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    osc.connect(filter).connect(gain).connect(dest);
+    osc.start(t);
+    osc.stop(t + duration + 0.05);
+  }
+
+  // A timpani hit: a low tone falling in pitch.
+  _drum(dest, t) {
+    const a = this.audio;
+    const osc = a.createOscillator(), gain = a.createGain();
+    osc.frequency.setValueAtTime(110, t);
+    osc.frequency.exponentialRampToValueAtTime(45, t + 0.3);
+    gain.gain.setValueAtTime(0.7, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    osc.connect(gain).connect(dest);
+    osc.start(t);
+    osc.stop(t + 0.55);
   }
 }
 

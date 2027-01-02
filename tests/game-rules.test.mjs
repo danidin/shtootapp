@@ -52,8 +52,14 @@ test('flight: lands where power says, 2–15 s, and the arc ends on the ground t
   assert.ok(flight(70, 0.5).duration > flight(30, 0.5).duration);
 });
 
-test('playable: even the quickest shot leaves time to reach the nearest shelter, from the furthest start', () => {
-  const quickest = SIREN_MS + flight(WORLD.minAngle, 0).duration;
+test('playable: even the quickest shot over the wall leaves time to reach the shelter, from the furthest start', () => {
+  let quickest = Infinity;
+  for (let angle = WORLD.minAngle; angle <= WORLD.maxAngle; angle += 0.5) {
+    for (let power = 0; power <= 1; power += 0.01) {
+      const f = flight(angle, power);
+      if (f.wall === null) quickest = Math.min(quickest, SIREN_MS + f.duration);
+    }
+  }
   const run = WORLD.startFar / WORLD.speed * 1000;
   const network = 400; // the launch to the defender's phone, and the run back
   assert.ok(quickest - run - network >= 1000, `${quickest - run - network} ms to react`);
@@ -76,11 +82,11 @@ test('round 1: the first joiner aims; a hit scores for them', () => {
   let s = gameState(start, 3000);
   assert.deepEqual([s.phase, s.round, s.attacker, s.defender], ['aiming', 1, A, B]);
   const x = s.layout.start;
-  const events = [...start, launched(A, 1, 45, x / 100, 3000)];
+  const events = [...start, launched(A, 1, 60, x / 100, 3000)];
   s = gameState(events, 3500);
   assert.equal(s.phase, 'flying');
   const impact = s.launch.impact;
-  assert.equal(impact, 3000 + SIREN_MS + flight(45, x / 100).duration);
+  assert.equal(impact, 3000 + SIREN_MS + flight(60, x / 100).duration);
   s = gameState(events, impact + 10);
   assert.equal(s.phase, 'result');
   const { round, attacker, hit, sheltered, impactX, defenderX, layout: l, launch } = s.results[0];
@@ -107,7 +113,7 @@ test('running into a shelter in time is safe; too late is a hit', () => {
 test('out of a shelter is a hit, wherever it lands', () => {
   const { start: x } = gameState(start, 2000).layout;
   const impactX = x > 50 ? 0 : 100;
-  const s = gameState([...start, launched(A, 1, 45, impactX / 100, 3000)], 60000);
+  const s = gameState([...start, launched(A, 1, 60, impactX / 100, 3000)], 60000);
   assert.deepEqual([s.results[0].hit, s.results[0].sheltered, s.score], [true, false, { [A]: 1 }]);
 });
 
@@ -139,7 +145,7 @@ test(`first to ${WIN} wins; roles swap every round`, () => {
     if (s.phase === 'over') break;
     assert.equal(s.phase, 'aiming');
     assert.equal(s.attacker, round % 2 ? A : B);
-    events.push(launched(s.attacker, round, 45, s.layout.start / 100, t));
+    events.push(launched(s.attacker, round, 60, s.layout.start / 100, t));
     t = gameState(events, t).launch.impact + ROUND_GAP_MS;
   }
   const s = gameState(events, t);
@@ -207,6 +213,21 @@ test('the turret: ignored away from it, as the attacker, before reloading; a mis
   s = gameState([...events, e('game-fired', { round: 1, email: B, angle: 0, at: at - RELOAD_MS / 2 }),
     e('game-fired', { round: 1, email: B, angle, at })], 60000);
   assert.deepEqual([s.results[0].shots.length, s.results[0].hit], [1, true]);
+});
+
+test('the wall: a flat shot blows up on it, at the wall, and the defender scores; a lob clears it', () => {
+  assert.notEqual(flight(30, 1).wall, null);
+  assert.equal(flight(60, 0).wall, null);
+  const flat = launched(A, 1, 30, 0.5, 3000);
+  const { launch } = gameState([...start, flat], 3000);
+  assert.equal(launch.end, launch.liftoff + launch.wall);
+  const p = missileAt(launch, launch.end);
+  assert.ok(Math.abs(p.x - WORLD.wallX) < 1e-9 && p.y < WORLD.wallHeight && p.y > 0);
+  const s = gameState([...start, flat], launch.end + 1);
+  assert.equal(s.phase, 'result');
+  const { walled, intercepted, hit } = s.results[0];
+  assert.deepEqual([walled, intercepted, hit, s.score], [true, false, false, { [B]: 1 }]);
+  assert.equal(gameState([...start, flat], launch.end + ROUND_GAP_MS).round, 2);
 });
 
 test('inShelter', () => {

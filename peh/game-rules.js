@@ -4,6 +4,8 @@
 export const WORLD = {
   width: 100, // the street, from x = 0 to 100
   launcherX: -20, // off the left edge
+  wallX: -12, // a wall in front of the launcher: a missile that passes it lower than
+  wallHeight: 6, //   this blows up on it
   shelters: 1,
   shelterWidth: 6,
   shelterGap: 10, // at least this between two shelters, or a shelter and the turret
@@ -93,13 +95,16 @@ export function interceptOf(launch, turret, shot) {
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 // A launch: power 0–1 is where it lands along the street, the angle (degrees) how high it flies there. Returns where
-// it lands, how long it flies (ms), and its speed and angle for drawing the arc.
+// it lands, how long it flies (ms), its speed and angle for drawing the arc, and when it hits the wall (ms after
+// lift-off), or null if it clears it.
 export function flight(angle, power) {
   const theta = clamp(angle, WORLD.minAngle, WORLD.maxAngle) * Math.PI / 180;
   const impactX = clamp(power, 0, 1) * WORLD.width;
   const range = impactX - WORLD.launcherX;
   const v = Math.sqrt(range * WORLD.g / Math.sin(2 * theta));
-  return { impactX, duration: 2 * v * Math.sin(theta) / WORLD.g * 1000, v, theta };
+  const d = WORLD.wallX - WORLD.launcherX;
+  const wall = Math.tan(theta) * d * (1 - d / range) < WORLD.wallHeight ? d / (v * Math.cos(theta)) * 1000 : null;
+  return { impactX, duration: 2 * v * Math.sin(theta) / WORLD.g * 1000, v, theta, wall };
 }
 
 // The missile at time t (ms) of a launch, or null before lift-off and after impact.
@@ -134,7 +139,7 @@ const step = (x, target, seconds) => {
 //   phase: 'waiting' (for the second member) | 'aiming' | 'flying' | 'result' (between rounds) | 'over' | 'ended'
 // with the members (the first joiner first), the current round, its attacker and defender, the score, the round's
 // layout, launch, runs and shots, each finished round's result, and the winner once someone has WIN points. A round
-// ends at its launch's end: the impact, or earlier if a shot brings the missile down.
+// ends at its launch's end: the impact, or earlier if the missile hits the wall or a shot brings it down.
 export function gameState(events, now) {
   const state = {
     game: null, space: null, members: [], phase: 'waiting', round: 0, attacker: null, defender: null,
@@ -148,10 +153,11 @@ export function gameState(events, now) {
       const { impactX, impact, end } = state.launch;
       const x = defenderAt(state.layout.start, state.runs, end);
       const sheltered = inShelter(state.layout.shelters, x);
-      const intercepted = end < impact;
-      const hit = !sheltered && !intercepted;
+      const walled = state.launch.wall !== null && end === state.launch.liftoff + state.launch.wall;
+      const intercepted = end < impact && !walled;
+      const hit = !sheltered && !intercepted && !walled;
       // With the round's layout, launch, runs and shots, to show it while the next one waits.
-      state.results.push({ round: state.round, attacker: state.attacker, hit, sheltered, intercepted, impactX,
+      state.results.push({ round: state.round, attacker: state.attacker, hit, sheltered, intercepted, walled, impactX,
         defenderX: x, layout: state.layout, launch: state.launch, runs: state.runs, shots: state.shots });
       const scorer = hit ? state.attacker : state.defender;
       state.score[scorer] = (state.score[scorer] || 0) + 1;
@@ -202,7 +208,8 @@ export function gameState(events, now) {
         value.at >= roundStart) {
         const f = flight(value.angle, value.power);
         const impact = value.at + SIREN_MS + f.duration;
-        state.launch = { at: value.at, liftoff: value.at + SIREN_MS, impact, end: impact,
+        const liftoff = value.at + SIREN_MS;
+        state.launch = { at: value.at, liftoff, impact, end: f.wall === null ? impact : liftoff + f.wall,
           angle: value.angle, power: value.power, ...f };
       }
     } else if (key === 'game-ran') {

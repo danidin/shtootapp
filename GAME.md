@@ -1,6 +1,6 @@
 # The missile game
 
-A game for the two members of a 1:1 space. One launches a missile with a swipe; the other hears a siren, sees it fly
+A game for the two members of a 1:1 space. One launches a missile with a swipe; the other hears dramatic music, sees it fly
 and has to reach the shelter before it lands, or the turret and shoot it down. Roles swap every round; first to 3 points wins.
 
 ## How a game goes
@@ -10,9 +10,10 @@ and has to reach the shelter before it lands, or the turret and shoot it down. R
 2. When both have joined, both see the same screen: a street from the side, a shelter, a turret, the defender on the
    street, and the launcher off the left edge.
 3. **The attacker** swipes up and to the right from the launcher: the swipe's direction is the launch angle, its length
-   the power. A high lob flies longer and gives the defender more time; a flat shot is quicker but harder to aim.
-   The attacker sees the defender run, live.
-4. **The defender** hears a siren the moment the missile is launched and sees it fly. They tap a spot on the street to
+   the power. A high lob flies longer and gives the defender more time; a flatter shot is quicker, but too flat and it
+   blows up on the wall in front of the launcher, which is the defender's point. While aiming, the arc shown turns
+   red when it would hit the wall. The attacker sees the defender run, live.
+4. **The defender** hears the music start the moment the missile is launched and sees it fly. They tap a spot on the street to
    run there. At impact they're safe inside the shelter; anywhere else, wherever it lands, they're hit. Standing at
    the turret, they tap the sky (above the figure) to shoot there: a shot that reaches the missile brings it down, and
    that's their point too. A miss leaves them in the open. Who runs is a
@@ -34,12 +35,13 @@ All in street units: the street runs from x = 0 to 100, the launcher stands at x
 | Defender's speed | 5 per second |
 | Blast radius | 8, as drawn only: out of a shelter is a hit anywhere |
 | Flight | a plain ballistic arc under gravity 4. The swipe's length (power, 0–1) is where it lands, from x = 0 to 100; its angle, clamped to 25°–75°, how high it flies there. From 2.2 s (flat, short) to 15 s (a high lob to the far end) |
-| Siren | 1.5 s between the launch and lift-off: covers the time the launch takes to reach the defender |
+| Wall | at x = −12, 6 high: a missile lower than that as it passes blows up on it. It stops everything under 40°, and under 50°–55° for the shortest shots |
+| Siren | 1.5 s between the launch and lift-off: covers the time the launch takes to reach the defender (the name is from before the music) |
 
 The layout comes from a hash of the game's ID and the round, so it's the same on both phones without being sent.
-Even the quickest shot (3.7 s from the launch) leaves the defender over 1 s to react, beyond the 2.2 s to run 11 and
-0.4 s for the network. So the attacker's real choice is time: a quick, flat shot gives the least; where it lands only
-shows.
+Even the quickest shot that clears the wall (5.0 s from the launch, at about 51° to the near end) leaves the defender
+over 2 s to react, beyond the 2.2 s to run 11 and 0.4 s for the network. So the attacker's real choice is time: a
+quick, flat shot just over the wall gives the least; where it lands only shows.
 
 ## Events
 
@@ -58,8 +60,9 @@ both sites' clocks are NTP-synced).
 
 **The outcome is worked out from the events, not announced.** The launch fixes the impact's time and place; the
 defender's `game-ran` events before the impact fix where they were, and their `game-fired` events whether, and when,
-a shot brought the missile down first. The round ends then: at the impact, or at the shot. Every app, and anything reading the topic later,
-gets the same result, so there's no referee, and no question of which site's irun decides. The rules live in one
+a shot brought the missile down first. The launch also fixes whether, and when, it hits the wall. The round ends at
+the first of these: the impact, the wall or the shot. Every app, and anything reading the topic later, gets the same
+result, so there's no referee, and no question of which site's irun decides. The rules live in one
 module, `peh/game-rules.js`, used by the app:
 
 - The game starts once both members of the space have joined it. Round 1's attacker is the member who joined first.
@@ -103,7 +106,9 @@ sites.
 - **The game screen:** a full-screen canvas over the space, in portrait. The score and whose turn it is at the top,
   Leave in the corner. Drawn simply: ground, the shelter and the turret, a figure, the missile and its trail, the
   shots, a flash on impact (in the air for a shot-down missile).
-- **Sound:** the siren is made with Web Audio (no sound files), rising and falling; the phone vibrates on impact.
+- **Sound:** dramatic music made with Web Audio (no sound files), from the launch to the end of the round: D minor at
+  140 bpm, a driving bass under brass chords and timpani, the drums doubling and strings joining in the last 4 s. The
+  phone vibrates on impact.
 - **After a game,** a line in the space's bar: "You won 3–1" (not a shtoot: the game isn't kept in the history).
 
 ## What this isn't
@@ -178,8 +183,11 @@ sites.
 - **A topic of its own:** moves are many and matter for minutes; `shtootapp-events` keeps everything forever, and
   every service reads all of it at boot.
 - **No referee:** the result follows from the events by the same rules everywhere.
-- **The defender sees the siren and the arc,** so they can judge where it will land.
+- **The defender hears the music and sees the arc,** so they can judge where it will land.
 - **First to 3,** roles swapping every round.
 - **An invite push** through meitar.
 - **One shelter and a turret** (2027-01-02), instead of two shelters: the defender's choice is to hide or to fight.
   Both phones need the new app: an old one knows no `game-fired` and sees two shelters.
+- **A wall before the launcher** (2027-01-02): flat shots, which gave the least time, blow up on it, the defender's
+  point. Both phones need the new app for this too.
+- **Music instead of the siren** (2027-01-02), made in the page like the siren was.
