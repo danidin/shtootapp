@@ -36,12 +36,12 @@ All in street units: the street runs from x = 0 to 100, the launcher stands at x
 | Defender's speed | 5 per second |
 | Blast radius | 8, as drawn only: out of a shelter is a hit anywhere |
 | Flight | a plain ballistic arc under gravity 4. The swipe's length (power, 0–1) is where it lands, from x = 0 to 100; its angle, clamped to 25°–75°, how high it flies there. From 2.2 s (flat, short) to 15 s (a high lob to the far end) |
-| Wall | at x = −12, 6 high: a missile lower than that as it passes blows up on it. It stops everything under 40°, and under 50°–55° for the shortest shots |
+| Wall | at x = −10, 8 high: a missile lower than that as it passes blows up on it. It stops everything under about 42°, and under 58° for the shortest shots |
 | Siren | 1.5 s between the launch and lift-off: covers the time the launch takes to reach the defender (the name is from before the music) |
 
 The layout comes from a hash of the game's ID and the round, so it's the same on both phones without being sent.
-Even the quickest shot that clears the wall (5.0 s from the launch, at about 51° to the near end) leaves the defender
-over 2 s to react, beyond the 2.2 s to run 11 and 0.4 s for the network. So the attacker's real choice is time: a
+Even the quickest shot that clears the wall (5.5 s from the launch, at about 58° to the near end) leaves the defender
+nearly 3 s to react, beyond the 2.2 s to run 11 and 0.4 s for the network. So the attacker's real choice is time: a
 quick, flat shot just over the wall gives the least; where it lands only shows.
 
 ## Events

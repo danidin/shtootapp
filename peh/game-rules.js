@@ -4,8 +4,8 @@
 export const WORLD = {
   width: 100, // the street, from x = 0 to 100
   launcherX: -20, // off the left edge
-  wallX: -12, // a wall in front of the launcher: a missile that passes it lower than
-  wallHeight: 6, //   this blows up on it
+  wallX: -10, // a wall in front of the launcher: a missile that passes it lower than
+  wallHeight: 8, //   this blows up on it
   shelters: 1,
   shelterWidth: 6,
   shelterGap: 10, // at least this between two shelters, or a shelter and the turret
