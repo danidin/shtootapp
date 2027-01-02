@@ -1,4 +1,4 @@
-# The second site (see CLUSTER.md): ozen, boris, kis and meitar on the OCI Micro, behind Caddy, all on the Partzoof
+# The second site (see CLUSTER.md): ozen, boris, kis, meitar and irun on the OCI Micro, behind Caddy, all on the Partzoof
 # cluster over the WireGuard tunnel. The load balancer passes 443 through to Caddy. No ayin: photos are on michaelserv
 # only. Deployed by `./deploy.sh oci`.
 x-partzoof: &partzoof
@@ -44,6 +44,14 @@ services:
     volumes:
       - ../meitar/shtootapp-firebase-adminsdk-fbsvc-e2602d4006.json:/secrets/firebase-sa.json:ro
 
+  # The game service (see GAME.md).
+  irun:
+    build: ../irun
+    restart: unless-stopped
+    environment:
+      <<: *partzoof
+      IRUN_PORT: 4500
+
   caddy:
     image: caddy:2.8.4
     restart: unless-stopped
@@ -54,6 +62,7 @@ services:
       - BORIS_HOST=${BORIS_HOST:?BORIS_HOST missing, set it in oci/.env}
       - KIS_HOST=${KIS_HOST:?KIS_HOST missing, set it in oci/.env}
       - MEITAR_HOST=${MEITAR_HOST:?MEITAR_HOST missing, set it in oci/.env}
+      - IRUN_HOST=${IRUN_HOST:?IRUN_HOST missing, set it in oci/.env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

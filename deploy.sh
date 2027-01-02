@@ -133,7 +133,7 @@ ssh_vm() {
 
 TARGET="${1:-}"
 
-# The second site on the OCI Micro: ozen, boris, kis and meitar behind Caddy (see oci/docker-compose.yml, CLUSTER.md).
+# The second site on the OCI Micro: ozen, boris, kis, meitar and irun behind Caddy (see oci/docker-compose.yml, CLUSTER.md).
 # Needs the Micro's WireGuard tunnel to the Partzoof cluster.
 deploy_oci() {
   echo "==> Deploying the second site..."
@@ -145,7 +145,7 @@ deploy_oci() {
     --exclude=node_modules \
     --exclude='.git' \
     --exclude=boris/.env \
-    ozen boris kis meitar oci \
+    ozen boris kis meitar irun oci \
     | ssh \
       -i "$SSH_KEY" \
       -o StrictHostKeyChecking=no \
@@ -166,7 +166,7 @@ deploy_oci() {
     cp ~/boris-signing.env ~/shtoot/oci/boris.env
     cd ~/shtoot/oci
     # One at a time, to fit in memory.
-    for s in ozen boris kis meitar; do sudo docker compose build -q $s; done
+    for s in ozen boris kis meitar irun; do sudo docker compose build -q $s; done
     sudo docker compose up -d
     # The Caddyfile was re-copied: the running Caddy would keep the old one.
     sudo docker compose restart caddy
@@ -216,13 +216,13 @@ ssh_michaelserv() {
 }
 
 # The code michaelserv runs. boris/.env (the session signing key) travels with boris/.
-MICHAELSERV_DIRS="ozen meitar partzoof boris ayin kis michaelserv"
+MICHAELSERV_DIRS="ozen meitar partzoof boris ayin kis irun michaelserv"
 tar_michaelserv() {
   tar -czf - -C "$SCRIPT_DIR" --exclude=node_modules --exclude='.git' $MICHAELSERV_DIRS
 }
 UNPACK_MICHAELSERV="cd ~/shtoot && rm -rf $MICHAELSERV_DIRS && tar -xzf - -C ~/shtoot"
 
-# michaelserv: ozen + meitar + boris + ayin + kis + Caddy (see michaelserv/docker-compose.yml).
+# michaelserv: ozen + meitar + boris + ayin + kis + irun + Caddy (see michaelserv/docker-compose.yml).
 deploy_michaelserv() {
   require_michaelserv
   echo "==> Deploying michaelserv..."

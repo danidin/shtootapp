@@ -44,3 +44,13 @@
 	}
 	reverse_proxy meitar:4400
 }
+
+# The game service (see GAME.md). Caddy passes its WebSocket through.
+{$IRUN_HOST} {
+	tls {
+		issuer acme {
+			disable_http_challenge
+		}
+	}
+	reverse_proxy irun:4500
+}

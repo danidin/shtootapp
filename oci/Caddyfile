@@ -27,3 +27,8 @@
 	import acme
 	reverse_proxy meitar:4400
 }
+
+{$IRUN_HOST} {
+	import acme
+	reverse_proxy irun:4500
+}

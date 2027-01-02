@@ -105,6 +105,18 @@ services:
     depends_on:
       - kafka
 
+  # The game service (see GAME.md).
+  irun:
+    build: ./irun
+    container_name: irun
+    environment:
+      - KAFKA_BROKER=kafka:9092
+      - IRUN_PORT=4500
+    ports:
+      - "4500:4500"
+    depends_on:
+      - kafka
+
 volumes:
   zookeeper-data:
   kafka-data:

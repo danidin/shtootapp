@@ -1,4 +1,4 @@
-# michaelserv7, the first site: ozen + meitar + boris + ayin + kis + Caddy, on the Partzoof cluster (see CLUSTER.md).
+# michaelserv7, the first site: ozen + meitar + boris + ayin + kis + irun + Caddy, on the Partzoof cluster (see CLUSTER.md).
 # Kafka node 1 runs here too, as its own compose project (`./deploy.sh partzoof-node 1`), like nodes 2 and 3 on OCI.
 include:
   - path:
@@ -9,6 +9,7 @@ include:
   # ayin's photos live in its ayin-media volume, which can't be rebuilt from Partzoof (see MEDIA.md).
   - path: ../ayin/docker-compose.yml
   - path: ../kis/docker-compose.yml
+  - path: ../irun/docker-compose.yml
 
 services:
   caddy:
@@ -24,6 +25,7 @@ services:
       - "AYIN_HOST=${AYIN_HOST:?AYIN_HOST missing, set it in michaelserv/.env}"
       - "KIS_HOST=${KIS_HOST:?KIS_HOST missing, set it in michaelserv/.env}"
       - "MEITAR_HOST=${MEITAR_HOST:?MEITAR_HOST missing, set it in michaelserv/.env}"
+      - "IRUN_HOST=${IRUN_HOST:?IRUN_HOST missing, set it in michaelserv/.env}"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

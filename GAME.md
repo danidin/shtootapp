@@ -112,6 +112,13 @@ sites.
 2. **Hosts:** DNS `irun` (→ michaelserv) and `irun2` (→ the load balancer, 129.159.149.175) — you add these; Caddy
    blocks on both sites, irun in `michaelserv/docker-compose.yml` and `oci/docker-compose.yml`, `deploy.sh`'s
    directories. The Micro has about 500 MB free: irun should stay well under 100 MB.
+   **Prepared:** irun in both sites' compose files, Caddyfiles (port 4500; Caddy passes the WebSocket through) and
+   `.env` files (`IRUN_HOST`), in `deploy.sh` (michaelserv's directories; the Micro's copy and its one-at-a-time
+   builds) and in the root compose for local runs. Checked: both compose files and Caddyfiles parse, and route
+   `IRUN_HOST` to `irun:4500`. Deploy once both names resolve: Caddy asks Let's Encrypt for their certificates at start,
+   and failed attempts count against its limits.
+   **Done** on 2027-01-02: DNS added, both sites deployed. `irun` and `irun2` answer 200 with Let's Encrypt
+   certificates, and each WebSocket refuses a bad token (the generic "Not allowed", closed with 4403).
 3. **`peh/game-rules.js`:** the world from the seed, the flight, the defender's position, the rounds and the score, as
    plain functions of the events. Unit-tested in Node; the constants tuned here.
 4. **peh, the game:** 🚀, the bar, the game screen (swipe, tap, drawing, siren), the WebSocket to the site's irun
