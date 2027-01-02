@@ -1,0 +1,9 @@
+services:
+  irun:
+    build:
+      context: .
+    container_name: irun
+    restart: unless-stopped
+    environment:
+      - "KAFKA_BROKER=${PARTZOOF_BROKERS:?PARTZOOF_BROKERS missing, set it in michaelserv/.env}"
+      - IRUN_PORT=4500

@@ -40,7 +40,7 @@ Each move is an event in Partzoof, keyed `game-*`, like everything else in Shtoo
 | Key | Value | Sent when |
 |---|---|---|
 | `game-joined` | `{ game, space, email, at }` | A member taps 🚀 (a new `game` ID) or Join (the existing one) |
-| `game-launched` | `{ game, round, email, angle, power, at }` | The round's attacker swipes |
+| `game-launched` | `{ game, round, email, angle, power, at }` | The round's attacker swipes (angle in degrees, 0–90; power 0–1) |
 | `game-ran` | `{ game, round, email, x, at }` | The defender taps a spot: run there from wherever they are |
 | `game-left` | `{ game, email, at }` | Either member leaves |
 
@@ -102,6 +102,13 @@ sites.
 1. **irun:** the service, its WebSocket and its checks, a compose file like kis's. Tested locally against a throwaway
    Kafka: two users joining, a launch, runs, the stream to both, catching up on reconnect, a stranger and a 3-member
    space refused.
+   **Done:** `irun/` (`index.ts`, `auth.ts` copied from kis, Dockerfile, compose). Also: game IDs are 16 hex digits
+   made by irun; at most 20 moves a second per connection; a ping every 30 s keeps the connection through the proxies.
+   Tested against a throwaway Kafka with test users: a bad token refused and closed; a new game reaching both members
+   and not a stranger; the stranger's join, new game and launch refused; a 3-member space and a space of one refused;
+   join, launch and run reaching both with their fields and times; bad fields refused; a reconnect catching up; a burst
+   cut to 20 a second; a leave reaching both and ending the game; after a restart, only the game still going rebuilt
+   from Partzoof. The image runs in 26 MB.
 2. **Hosts:** DNS `irun` (→ michaelserv) and `irun2` (→ the load balancer, 129.159.149.175) — you add these; Caddy
    blocks on both sites, irun in `michaelserv/docker-compose.yml` and `oci/docker-compose.yml`, `deploy.sh`'s
    directories. The Micro has about 500 MB free: irun should stay well under 100 MB.
