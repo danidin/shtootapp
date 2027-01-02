@@ -13,7 +13,9 @@ and has to reach a shelter before it lands. Roles swap every round; first to 3 p
    the power. A high lob flies longer and gives the defender more time; a flat shot is quicker but harder to aim.
    The attacker sees the defender run, live.
 4. **The defender** hears a siren the moment the missile is launched and sees it fly. They tap a spot on the street to
-   run there. At impact they're safe inside a shelter or outside the blast; anywhere else, they're hit.
+   run there. At impact they're safe inside a shelter; anywhere else, wherever it lands, they're hit. Who runs is a
+   character picked at random every round (🐔, 🤡, 🦖, 👵…), the same on both phones; it shouts while the missile is
+   in the air, flies off spinning when hit and peeks out of the shelter when safe.
 5. A hit scores for the attacker, a survival for the defender. After 4 s showing the result, the next round starts
    with the roles swapped. First to 3 wins. Either member can leave at any time, which ends the game.
 
@@ -24,15 +26,16 @@ All in street units: the street runs from x = 0 to 100, the launcher stands at x
 | | Value (`WORLD` in `peh/game-rules.js`) |
 |---|---|
 | Shelters | 3, each 6 wide, at least 10 apart; new places every round |
-| Defender's start | at least 15 from every shelter (the furthest spot found, in the rare layout with none) |
-| Defender's speed | 4 per second |
-| Blast radius | 8 |
+| Defender's start | 8 to 13 from the nearest shelter (the nearest spot to that, in the rare layout with none) |
+| Defender's speed | 6 per second |
+| Blast radius | 8, as drawn only: out of a shelter is a hit anywhere |
 | Flight | a plain ballistic arc under gravity 4. The swipe's length (power, 0–1) is where it lands, from x = 0 to 100; its angle, clamped to 25°–75°, how high it flies there. From 2.2 s (flat, short) to 15 s (a high lob to the far end) |
 | Siren | 1.5 s between the launch and lift-off: covers the time the launch takes to reach the defender |
 
 The layout comes from a hash of the game's ID and the round, so it's the same on both phones without being sent.
-Even the quickest shot leaves the defender 1.7 s beyond the 2 s it takes to run out of the blast; a shelter needs
-longer shots.
+Even the quickest shot (3.7 s from the launch) leaves the defender over 1 s to react, beyond the 2.2 s to run 13 and
+0.4 s for the network. So the attacker's real choice is time: a quick, flat shot gives the least; where it lands only
+shows.
 
 ## Events
 

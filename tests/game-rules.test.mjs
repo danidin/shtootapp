@@ -10,7 +10,7 @@ const launched = (email, round, angle, power, at) => ev('game-launched', { round
 const ran = (email, round, x, at) => ev('game-ran', { round, email, x, at });
 const start = [joined(A, 1000), joined(B, 2000)]; // the game starts at 2000; A attacks round 1
 
-test('layout: the same on every device, shelters apart and on the street, the start clear of them', () => {
+test('layout: the same on every device, shelters apart and on the street, the start near one but not in it', () => {
   assert.deepEqual(layout(G, 1), layout(G, 1));
   assert.notDeepEqual(layout(G, 1), layout(G, 2));
   let relaxed = 0;
@@ -21,10 +21,12 @@ test('layout: the same on every device, shelters apart and on the street, the st
     for (let j = 1; j < shelters.length; j++) assert.ok(shelters[j] - shelters[j - 1] >= WORLD.shelterWidth + WORLD.shelterGap);
     assert.ok(start >= 0 && start <= WORLD.width);
     const clear = Math.min(...shelters.map(s => Math.abs(s - start) - WORLD.shelterWidth / 2));
-    if (clear < WORLD.startClear) relaxed++;
+    if (clear < WORLD.startNear || clear > WORLD.startFar) relaxed++;
     assert.ok(clear > 0, 'never starts in a shelter');
   }
-  assert.ok(relaxed < 2000 * 0.02, `start closer than startClear in ${relaxed} of 2000`);
+  assert.ok(relaxed < 2000 * 0.02, `start out of range in ${relaxed} of 2000`);
+  const { look } = layout(G, 1);
+  assert.ok(look >= 0 && look < 1);
 });
 
 test('flight: lands where power says, 2–15 s, and the arc ends on the ground there', () => {
@@ -47,17 +49,18 @@ test('flight: lands where power says, 2–15 s, and the arc ends on the ground t
   assert.ok(flight(70, 0.5).duration > flight(30, 0.5).duration);
 });
 
-test('playable: even the quickest shot leaves time to get out of the blast', () => {
+test('playable: even the quickest shot leaves time to reach the nearest shelter, from the furthest start', () => {
   const quickest = SIREN_MS + flight(WORLD.minAngle, 0).duration;
-  const flee = WORLD.blast / WORLD.speed * 1000;
-  assert.ok(quickest - flee >= 1000, `${quickest - flee} ms to react`);
+  const run = WORLD.startFar / WORLD.speed * 1000;
+  const network = 400; // the launch to the defender's phone, and the run back
+  assert.ok(quickest - run - network >= 1000, `${quickest - run - network} ms to react`);
 });
 
 test('defender: runs at its speed, a new run redirects, stops at the target', () => {
   assert.equal(defenderAt(50, [], 10000), 50);
-  assert.equal(defenderAt(50, [{ at: 0, x: 90 }], 1000), 54);
+  assert.equal(defenderAt(50, [{ at: 0, x: 90 }], 1000), 50 + WORLD.speed);
   assert.equal(defenderAt(50, [{ at: 0, x: 90 }], 60000), 90);
-  assert.equal(defenderAt(50, [{ at: 0, x: 90 }, { at: 2000, x: 0 }], 3000), 54);
+  assert.equal(defenderAt(50, [{ at: 0, x: 90 }, { at: 2000, x: 0 }], 3000), 50 + WORLD.speed);
 });
 
 test('waiting until the second member joins', () => {
@@ -98,11 +101,11 @@ test('running into a shelter in time is safe; too late is a hit', () => {
   assert.deepEqual([s.results[0].sheltered, s.results[0].hit], [false, true]);
 });
 
-test('out of the blast is safe without a shelter', () => {
+test('out of a shelter is a hit, wherever it lands', () => {
   const { start: x } = gameState(start, 2000).layout;
-  const impactX = x + WORLD.blast + 1 <= WORLD.width ? x + WORLD.blast + 1 : x - WORLD.blast - 1;
+  const impactX = x > 50 ? 0 : 100;
   const s = gameState([...start, launched(A, 1, 45, impactX / 100, 3000)], 60000);
-  assert.deepEqual([s.results[0].hit, s.results[0].sheltered, s.score], [false, false, { [B]: 1 }]);
+  assert.deepEqual([s.results[0].hit, s.results[0].sheltered, s.score], [true, false, { [A]: 1 }]);
 });
 
 test('ignored: running before the siren, after impact, or as the attacker; launching as the defender or twice', () => {

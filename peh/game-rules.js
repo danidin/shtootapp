@@ -7,9 +7,10 @@ export const WORLD = {
   shelters: 3,
   shelterWidth: 6,
   shelterGap: 10, // at least this between two shelters
-  startClear: 15, // the defender starts at least this far from every shelter
-  speed: 4, // the defender, per second
-  blast: 8, // hit within this of the impact, unless in a shelter
+  startNear: 8, // the defender starts this far from the nearest shelter, or more,
+  startFar: 13, //   and no more than this: even the quickest shot leaves time to get there
+  speed: 6, // the defender, per second
+  blast: 8, // the explosion as drawn: anyone out of a shelter at the impact is hit, wherever it lands
   g: 4, // gravity, street units per second²
   minAngle: 25,
   maxAngle: 75,
@@ -32,7 +33,8 @@ const random = (seed) => () => {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
 
-// Where the shelters are (their centres) and where the defender starts, in a round of a game.
+// Where the shelters are (their centres) and where the defender starts, in a round of a game, and a number from 0 to 1
+// for the app to pick who runs with.
 export function layout(game, round) {
   const rnd = random(hash(`${game}/${round}`));
   const half = WORLD.shelterWidth / 2;
@@ -43,14 +45,15 @@ export function layout(game, round) {
   }
   shelters.sort((a, b) => a - b);
   const clear = (x) => Math.min(...shelters.map(s => Math.abs(s - x) - half));
-  // The spot furthest from any shelter, if no random one is clear enough.
-  let start = null, best = 0, bestClear = -Infinity;
+  const off = (x) => Math.max(WORLD.startNear - clear(x), clear(x) - WORLD.startFar, 0);
+  // The spot nearest to that range, if no random one is in it.
+  let start = null, best = 0;
   for (let tries = 0; tries < 200; tries++) {
     const x = rnd() * WORLD.width;
-    if (clear(x) >= WORLD.startClear) { start = x; break; }
-    if (clear(x) > bestClear) { best = x; bestClear = clear(x); }
+    if (off(x) === 0) { start = x; break; }
+    if (off(x) < off(best)) best = x;
   }
-  return { shelters, start: start ?? best };
+  return { shelters, start: start ?? best, look: rnd() };
 }
 
 export const inShelter = (shelters, x) => shelters.some(s => Math.abs(s - x) <= WORLD.shelterWidth / 2);
@@ -112,7 +115,7 @@ export function gameState(events, now) {
       const { impactX, impact } = state.launch;
       const x = defenderAt(state.layout.start, state.runs, impact);
       const sheltered = inShelter(state.layout.shelters, x);
-      const hit = !sheltered && Math.abs(x - impactX) < WORLD.blast;
+      const hit = !sheltered;
       // With the round's layout, launch and runs, to show it while the next one waits.
       state.results.push({ round: state.round, attacker: state.attacker, hit, sheltered, impactX, defenderX: x,
         layout: state.layout, launch: state.launch, runs: state.runs });

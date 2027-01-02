@@ -9,6 +9,10 @@ const SIZE = 1.6; // figures and shelters are drawn this much larger than the wo
 const AIM_SHOWN = 0.4; // how much of the arc the attacker sees while aiming
 const FLASH_MS = 1200;
 const MIN_SWIPE = 20; // px: shorter is a tap, not a launch
+// Who runs, a new one every round (picked by the round's layout, so the same on both phones), and what they shout.
+const CHARACTERS = ['🐔', '🦆', '🐧', '🤡', '🧙', '👵', '🦖', '🐸', '🤖', '🧟', '🐷', '🦄', '🥷', '🐈', '🦩', '🧛'];
+const SHOUTS = ['AAAH!', 'Mama!', 'Not again!', 'Oy vey!', 'Run!!', 'Why me?!', 'Help!', 'Yalla yalla!', 'My hair!',
+  'Eek!', 'Not today!', 'Wait for me!'];
 
 const nameOf = (email) => (email || '').split('@')[0];
 
@@ -366,10 +370,22 @@ class ShtootGame extends HTMLElement {
         const tx = this.sx(target), ty = this.ground - 4;
         ctx.beginPath(); ctx.moveTo(tx - 5, ty - 5); ctx.lineTo(tx + 5, ty + 5); ctx.moveTo(tx + 5, ty - 5); ctx.lineTo(tx - 5, ty + 5); ctx.stroke();
       }
-      // Inside a shelter they can't be seen; hit, they're gone.
+      // Inside a shelter they can't be seen (they peek out once it's over); hit, they fly.
       const inside = inShelter(layout.shelters, dx);
       const color = (showingResult ? this._defenderOf(s, last) : s.defender) === me ? '#4fc3f7' : '#ffb74d';
-      if (!inside && !(showingResult && last?.hit)) this._figure(dx, color);
+      const who = CHARACTERS[Math.floor(layout.look * CHARACTERS.length)];
+      if (showingResult && last?.hit) {
+        this._tumble(who, dx, launch, now);
+      } else if (!inside) {
+        const before = defenderAt(layout.start, runs, now - 60);
+        const moving = !showingResult && Math.abs(dx - before) > 0.01;
+        if (moving) this.facing = Math.sign(dx - before);
+        this._figure(who, dx, color, moving, now);
+        if (s.phase === 'flying' && launch) this._bubble(SHOUTS[Math.floor(layout.look * 7919) % SHOUTS.length], dx, now);
+      }
+      // Peeking from behind the dome, so drawn before it.
+      const home = layout.shelters.find(c => inShelter([c], dx));
+      if (inside && home !== undefined && showingResult && now >= launch.impact) this._peek(who, home, now - launch.impact);
       for (const c of layout.shelters) this._shelter(c, inside && inShelter([c], dx) ? color : null);
     }
 
@@ -439,9 +455,8 @@ class ShtootGame extends HTMLElement {
     if (s.phase === 'over') return s.winner === me ? 'You won! 🎉' : `${them} won.`;
     if (s.phase === 'result' && last) {
       const iAttacked = last.attacker === me;
-      if (last.hit) return iAttacked ? 'Hit! 💥 Your point.' : `Hit 💥 — ${them}'s point.`;
-      if (last.sheltered) return iAttacked ? `${them} made it to a shelter.` : 'Safe in the shelter! Your point.';
-      return iAttacked ? 'Missed.' : 'Missed you! Your point.';
+      if (last.hit) return iAttacked ? 'Caught in the open! 💥 Your point.' : `Caught in the open 💥 — ${them}'s point.`;
+      return iAttacked ? `${them} made it to a shelter.` : 'Safe in the shelter! Your point.';
     }
     if (s.phase === 'aiming') {
       if (s.attacker === me) return this.launching ? 'Launching…' : 'Your turn: swipe up and right to launch';
@@ -449,24 +464,76 @@ class ShtootGame extends HTMLElement {
     }
     if (s.phase === 'flying') {
       const left = Math.max(0, Math.ceil((s.launch.impact - now) / 1000));
-      return s.defender === me ? `🚨 Incoming! Tap where to run (${left})` : `${them} is running… (${left})`;
+      return s.defender === me ? `🚨 Incoming! Tap a shelter to run there (${left})` : `${them} is running… (${left})`;
     }
     return '';
   }
 
-  _figure(x, color) {
+  // The character on the street, over a shadow in the defender's colour (blue is you): hopping and wobbling while it
+  // runs, facing the way it goes (emoji face left as drawn).
+  _figure(who, x, color, moving, now) {
     const { ctx } = this;
     const k = this.scale * SIZE, px = this.sx(x), base = this.ground;
-    ctx.strokeStyle = color;
     ctx.fillStyle = color;
-    ctx.lineWidth = Math.max(2, k * 0.5);
-    ctx.beginPath(); ctx.arc(px, base - k * 4.3, k * 0.8, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(px, base - k * 3.5); ctx.lineTo(px, base - k * 1.6);
-    ctx.moveTo(px, base - k * 1.6); ctx.lineTo(px - k * 0.9, base);
-    ctx.moveTo(px, base - k * 1.6); ctx.lineTo(px + k * 0.9, base);
-    ctx.moveTo(px - k * 1, base - k * 2.8); ctx.lineTo(px + k * 1, base - k * 2.8);
-    ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(px, base, k * 2, k * 0.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.save();
+    ctx.translate(px, base - (moving ? Math.abs(Math.sin(now / 80)) * k * 1.5 : 0));
+    if (moving) ctx.rotate(Math.sin(now / 80) * 0.2);
+    if (this.facing > 0) ctx.scale(-1, 1);
+    this._emoji(who, 0, 0, k * 5.5);
+    ctx.restore();
+  }
+
+  _emoji(text, x, y, size) {
+    const { ctx } = this;
+    ctx.font = `${Math.round(size)}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = 'white';
+    ctx.fillText(text, x, y - size * 0.12);
+  }
+
+  // What they shout while it's in the air, shaking.
+  _bubble(text, x, now) {
+    const { ctx } = this;
+    const k = this.scale * SIZE, size = Math.max(12, k * 2.2);
+    ctx.font = `bold ${Math.round(size)}px sans-serif`;
+    const w = ctx.measureText(text).width + size;
+    const px = Math.min(this.w - w / 2 - 4, Math.max(w / 2 + 4, this.sx(x) + Math.sin(now / 35) * 1.5));
+    const py = this.ground - k * 7.5;
+    ctx.fillStyle = 'white';
+    ctx.beginPath(); ctx.roundRect(px - w / 2, py - size * 1.5, w, size * 1.5, size * 0.6); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(this.sx(x) - 4, py - 1); ctx.lineTo(this.sx(x) + 4, py - 1); ctx.lineTo(this.sx(x), py + 7); ctx.fill();
+    ctx.fillStyle = '#c62828';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, px, py - size * 0.75);
+  }
+
+  // Hit: thrown up and away from the impact, spinning, then flat on the ground, seeing stars.
+  _tumble(who, x, launch, now) {
+    const t = (now - launch.impact) / 1000;
+    if (t < 0) return;
+    const k = this.scale * SIZE, dir = Math.sign(x - launch.impactX) || 1;
+    const up = 30, fall = 20, landed = up / fall; // units/s, units/s², when it's back down
+    const tt = Math.min(t, landed);
+    const fx = Math.min(RIGHT - 3, Math.max(LEFT + 3, x + dir * 12 * tt)), fy = up * tt - fall * tt * tt;
+    const { ctx } = this;
+    const size = k * 5.5;
+    ctx.save();
+    // Turned about its middle, which is half its height above the ground when it's down.
+    ctx.translate(this.sx(fx), this.sy(Math.max(0, fy)) - size * 0.45);
+    ctx.rotate(t < landed ? dir * t * 12 : dir * Math.PI / 2);
+    this._emoji(who, 0, size * 0.45, size);
+    ctx.restore();
+    if (t >= landed) this._emoji('💫', this.sx(fx) + Math.sin(now / 150) * k, this.ground - k * 4, k * 3);
+  }
+
+  // Safe: peeking out over the top of the shelter once it's over.
+  _peek(who, c, since) {
+    const k = this.scale * SIZE, half = WORLD.shelterWidth / 2 * this.scale;
+    const rise = Math.min(1, since / 400);
+    this._emoji(who, this.sx(c), this.ground - half * 1.2 * SIZE - k * 1.2 * rise + k * 1.5, k * 3.5 * (0.5 + rise / 2));
   }
 
   // A shelter: as wide as it counts for, drawn taller; outlined in the defender's colour when they're inside.
