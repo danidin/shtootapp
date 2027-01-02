@@ -159,9 +159,10 @@ export function gameState(events, now) {
       // With the round's layout, launch, runs and shots, to show it while the next one waits.
       state.results.push({ round: state.round, attacker: state.attacker, hit, sheltered, intercepted, walled, impactX,
         defenderX: x, layout: state.layout, launch: state.launch, runs: state.runs, shots: state.shots });
-      const scorer = hit ? state.attacker : state.defender;
-      state.score[scorer] = (state.score[scorer] || 0) + 1;
-      if (state.score[scorer] >= WIN) {
+      // A hit is the attacker's point, the wall or a shot the defender's; sheltering is a tie.
+      const scorer = hit ? state.attacker : intercepted || walled ? state.defender : null;
+      if (scorer) state.score[scorer] = (state.score[scorer] || 0) + 1;
+      if (scorer && state.score[scorer] >= WIN) {
         state.winner = scorer;
         break;
       }

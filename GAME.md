@@ -13,14 +13,15 @@ and has to reach the shelter before it lands, or the turret and shoot it down. R
    the power. A high lob flies longer and gives the defender more time; a flatter shot is quicker, but too flat and it
    blows up on the wall in front of the launcher, which is the defender's point. While aiming, the arc shown turns
    red when it would hit the wall. The attacker sees the defender run, live.
-4. **The defender** hears the music start the moment the missile is launched and sees it fly. They tap a spot on the street to
-   run there. At impact they're safe inside the shelter; anywhere else, wherever it lands, they're hit. Standing at
-   the turret, they tap the sky (above the figure) to shoot there: a shot that reaches the missile brings it down, and
-   that's their point too. A miss leaves them in the open. Who runs is a
-   character picked at random every round (🐔, 🤡, 🦖, 👵…), the same on both phones; it shouts while the missile is
-   in the air, flies off spinning when hit and peeks out of the shelter when safe.
-5. A hit scores for the attacker, a survival or a shot-down missile for the defender. After 4 s showing the result, the next round starts
-   with the roles swapped. First to 3 wins. Either member can leave at any time, which ends the game.
+4. **The defender** hears the music start the moment the missile is launched and sees it fly. They tap a spot on the
+   street to run there. At impact they're safe inside the shelter, a tie; anywhere else, wherever it lands, they're
+   hit. Standing at the turret, they tap the sky (above the figure) to shoot there: a shot that reaches the missile
+   brings it down, and that's their point. A miss leaves them in the open. Who runs is a character picked at random
+   every round (🐔, 🤡, 🦖, 👵…), the same on both phones; it shouts while the missile is in the air, flies off
+   spinning when hit and peeks out of the shelter when safe.
+5. A hit scores for the attacker; a shot-down missile, or one on the wall, for the defender; sheltering scores for no
+   one. After 4 s showing the result, the next round starts with the roles swapped. First to 3 wins. Either member can
+   leave at any time, which ends the game.
 
 ## The world
 
@@ -191,3 +192,5 @@ sites.
 - **A wall before the launcher** (2027-01-02): flat shots, which gave the least time, blow up on it, the defender's
   point. Both phones need the new app for this too.
 - **Music instead of the siren** (2027-01-02), made in the page like the siren was.
+- **Sheltering is a tie** (2027-01-02): the defender scores only by fighting (the turret) or by the attacker's
+  mistake (the wall). Both phones need the new app.

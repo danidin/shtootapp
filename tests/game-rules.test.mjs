@@ -97,7 +97,7 @@ test('round 1: the first joiner aims; a hit scores for them', () => {
   assert.deepEqual([s.phase, s.round, s.attacker, s.defender], ['aiming', 2, B, A]);
 });
 
-test('running into a shelter in time is safe; too late is a hit', () => {
+test('running into a shelter in time is safe, a tie; too late is a hit', () => {
   const { start: x, shelters } = gameState(start, 2000).layout;
   const shelter = shelters.reduce((a, b) => Math.abs(b - x) < Math.abs(a - x) ? b : a);
   const need = Math.abs(shelter - x) / WORLD.speed * 1000;
@@ -105,7 +105,8 @@ test('running into a shelter in time is safe; too late is a hit', () => {
   const impact = gameState([...start, lob], 3000).launch.impact;
   assert.ok(need < impact - 3000);
   let s = gameState([...start, lob, ran(B, 1, shelter, 3100)], impact + 1);
-  assert.deepEqual([s.results[0].sheltered, s.results[0].hit, s.score], [true, false, { [B]: 1 }]);
+  assert.deepEqual([s.results[0].sheltered, s.results[0].hit, s.score], [true, false, {}]);
+  assert.equal(gameState([...start, lob, ran(B, 1, shelter, 3100)], impact + ROUND_GAP_MS).round, 2, 'on to the next round');
   s = gameState([...start, lob, ran(B, 1, shelter, impact - need / 4)], impact + 1);
   assert.deepEqual([s.results[0].sheltered, s.results[0].hit], [false, true]);
 });

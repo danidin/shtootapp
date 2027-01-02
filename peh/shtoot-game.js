@@ -504,7 +504,7 @@ class ShtootGame extends HTMLElement {
       if (last.walled) return iAttacked ? `Blown up on the wall 🧱 — ${them}'s point.` : 'It hit the wall! 🧱 Your point.';
       if (last.intercepted) return iAttacked ? `${them} shot it down.` : 'Shot it down! 🎯 Your point.';
       if (last.hit) return iAttacked ? 'Caught in the open! 💥 Your point.' : `Caught in the open 💥 — ${them}'s point.`;
-      return iAttacked ? `${them} made it to a shelter.` : 'Safe in the shelter! Your point.';
+      return iAttacked ? `${them} made it to the shelter — a tie.` : 'Safe in the shelter — a tie.';
     }
     if (s.phase === 'aiming') {
       if (s.attacker === me) return this.launching ? 'Launching…' : 'Your turn: swipe up and right to launch, over the wall';
