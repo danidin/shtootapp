@@ -4,12 +4,12 @@
 export const WORLD = {
   width: 100, // the street, from x = 0 to 100
   launcherX: -20, // off the left edge
-  shelters: 3,
+  shelters: 2,
   shelterWidth: 6,
   shelterGap: 10, // at least this between two shelters
-  startNear: 8, // the defender starts this far from the nearest shelter, or more,
-  startFar: 13, //   and no more than this: even the quickest shot leaves time to get there
-  speed: 6, // the defender, per second
+  startNear: 7, // the defender starts this far from the nearest shelter, or more,
+  startFar: 11, //   and no more than this: even the quickest shot leaves time to get there
+  speed: 5, // the defender, per second
   blast: 8, // the explosion as drawn: anyone out of a shelter at the impact is hit, wherever it lands
   g: 4, // gravity, street units per second²
   minAngle: 25,

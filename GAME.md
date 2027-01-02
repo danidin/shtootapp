@@ -7,7 +7,7 @@ and has to reach a shelter before it lands. Roles swap every round; first to 3 p
 
 1. Either member taps 🚀 in a 1:1 space. The other gets a push ("Danny wants to play 🚀") and, in the space, a bar:
    "Danny wants to play — Join".
-2. When both have joined, both see the same screen: a street from the side, a few shelters, the defender on the
+2. When both have joined, both see the same screen: a street from the side, two shelters, the defender on the
    street, and the launcher off the left edge.
 3. **The attacker** swipes up and to the right from the launcher: the swipe's direction is the launch angle, its length
    the power. A high lob flies longer and gives the defender more time; a flat shot is quicker but harder to aim.
@@ -25,15 +25,15 @@ All in street units: the street runs from x = 0 to 100, the launcher stands at x
 
 | | Value (`WORLD` in `peh/game-rules.js`) |
 |---|---|
-| Shelters | 3, each 6 wide, at least 10 apart; new places every round |
-| Defender's start | 8 to 13 from the nearest shelter (the nearest spot to that, in the rare layout with none) |
-| Defender's speed | 6 per second |
+| Shelters | 2, each 6 wide, at least 10 apart; new places every round |
+| Defender's start | 7 to 11 from the nearest shelter (the nearest spot to that, in the rare layout with none) |
+| Defender's speed | 5 per second |
 | Blast radius | 8, as drawn only: out of a shelter is a hit anywhere |
 | Flight | a plain ballistic arc under gravity 4. The swipe's length (power, 0–1) is where it lands, from x = 0 to 100; its angle, clamped to 25°–75°, how high it flies there. From 2.2 s (flat, short) to 15 s (a high lob to the far end) |
 | Siren | 1.5 s between the launch and lift-off: covers the time the launch takes to reach the defender |
 
 The layout comes from a hash of the game's ID and the round, so it's the same on both phones without being sent.
-Even the quickest shot (3.7 s from the launch) leaves the defender over 1 s to react, beyond the 2.2 s to run 13 and
+Even the quickest shot (3.7 s from the launch) leaves the defender over 1 s to react, beyond the 2.2 s to run 11 and
 0.4 s for the network. So the attacker's real choice is time: a quick, flat shot gives the least; where it lands only
 shows.
 
