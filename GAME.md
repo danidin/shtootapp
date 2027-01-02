@@ -1,22 +1,24 @@
 # The missile game
 
 A game for the two members of a 1:1 space. One launches a missile with a swipe; the other hears a siren, sees it fly
-and has to reach a shelter before it lands. Roles swap every round; first to 3 points wins.
+and has to reach the shelter before it lands, or the turret and shoot it down. Roles swap every round; first to 3 points wins.
 
 ## How a game goes
 
 1. Either member taps 🚀 in a 1:1 space. The other gets a push ("Danny wants to play 🚀") and, in the space, a bar:
    "Danny wants to play — Join".
-2. When both have joined, both see the same screen: a street from the side, two shelters, the defender on the
+2. When both have joined, both see the same screen: a street from the side, a shelter, a turret, the defender on the
    street, and the launcher off the left edge.
 3. **The attacker** swipes up and to the right from the launcher: the swipe's direction is the launch angle, its length
    the power. A high lob flies longer and gives the defender more time; a flat shot is quicker but harder to aim.
    The attacker sees the defender run, live.
 4. **The defender** hears a siren the moment the missile is launched and sees it fly. They tap a spot on the street to
-   run there. At impact they're safe inside a shelter; anywhere else, wherever it lands, they're hit. Who runs is a
+   run there. At impact they're safe inside the shelter; anywhere else, wherever it lands, they're hit. Standing at
+   the turret, they tap the sky (above the figure) to shoot there: a shot that reaches the missile brings it down, and
+   that's their point too. A miss leaves them in the open. Who runs is a
    character picked at random every round (🐔, 🤡, 🦖, 👵…), the same on both phones; it shouts while the missile is
    in the air, flies off spinning when hit and peeks out of the shelter when safe.
-5. A hit scores for the attacker, a survival for the defender. After 4 s showing the result, the next round starts
+5. A hit scores for the attacker, a survival or a shot-down missile for the defender. After 4 s showing the result, the next round starts
    with the roles swapped. First to 3 wins. Either member can leave at any time, which ends the game.
 
 ## The world
@@ -25,8 +27,10 @@ All in street units: the street runs from x = 0 to 100, the launcher stands at x
 
 | | Value (`WORLD` in `peh/game-rules.js`) |
 |---|---|
-| Shelters | 2, each 6 wide, at least 10 apart; new places every round |
-| Defender's start | 7 to 11 from the nearest shelter (the nearest spot to that, in the rare layout with none) |
+| Shelters | 1, 6 wide; a new place every round |
+| Turret | 1, 4 wide (the defender shoots from within 2 of its centre), at least 10 from the shelter; a new place every round |
+| Shots | from 3 up at the turret, in a straight line at 40 per second for 120; one that comes within 4 of the missile brings it down (checked every 10 ms). At most one every 0.5 s (`RELOAD_MS`) |
+| Defender's start | 7 to 11 from the shelter (the nearest spot to that, in the rare layout with none); the turret can be anywhere |
 | Defender's speed | 5 per second |
 | Blast radius | 8, as drawn only: out of a shelter is a hit anywhere |
 | Flight | a plain ballistic arc under gravity 4. The swipe's length (power, 0–1) is where it lands, from x = 0 to 100; its angle, clamped to 25°–75°, how high it flies there. From 2.2 s (flat, short) to 15 s (a high lob to the far end) |
@@ -49,18 +53,21 @@ both sites' clocks are NTP-synced).
 | `game-joined` | `{ game, space, email, at }` | A member taps 🚀 (a new `game` ID) or Join (the existing one) |
 | `game-launched` | `{ game, round, email, angle, power, at }` | The round's attacker swipes (angle in degrees, 0–90; power 0–1) |
 | `game-ran` | `{ game, round, email, x, at }` | The defender taps a spot: run there from wherever they are |
+| `game-fired` | `{ game, round, email, angle, at }` | The defender, at the turret, taps the sky (angle in degrees, 0–180: 0 is right, 90 up) |
 | `game-left` | `{ game, email, at }` | Either member leaves |
 
 **The outcome is worked out from the events, not announced.** The launch fixes the impact's time and place; the
-defender's `game-ran` events before the impact fix where they were. Every app, and anything reading the topic later,
+defender's `game-ran` events before the impact fix where they were, and their `game-fired` events whether, and when,
+a shot brought the missile down first. The round ends then: at the impact, or at the shot. Every app, and anything reading the topic later,
 gets the same result, so there's no referee, and no question of which site's irun decides. The rules live in one
 module, `peh/game-rules.js`, used by the app:
 
 - The game starts once both members of the space have joined it. Round 1's attacker is the member who joined first.
-- Round *n* starts 4 s after round *n − 1*'s impact (at the second join for round 1). Its attacker is whoever defended
+- Round *n* starts 4 s after round *n − 1*'s end (at the second join for round 1). Its attacker is whoever defended
   round *n − 1*.
 - The first `game-launched` of a round from its attacker counts; any other launch is ignored. So is a `game-ran` not
-  from the defender, before the launch (the defender can't wait in a shelter) or at or after the impact.
+  from the defender, before the launch (the defender can't wait in a shelter) or at or after the round's end; and a
+  `game-fired` the same, or not standing at the turret, or less than 0.5 s after the last shot that counted.
 - A `game-left`, or a game with no event for 10 minutes, ends it.
 
 An event that breaks these rules is ignored by everyone alike.
@@ -71,7 +78,7 @@ A small service, like kis: **irun** (Hebrew: event), at `irun.shtoot.net` and `i
 sites.
 
 - **One WebSocket per app,** `wss://irun[2].shtoot.net/ws`, with the session token as the first message.
-- **In:** `join`, `launch`, `run`, `leave` messages. irun checks the session (boris's keys, as everywhere) and that the
+- **In:** `join`, `launch`, `run`, `fire`, `leave` messages. irun checks the session (boris's keys, as everywhere) and that the
   sender is one of the two members of the space the game is in (a 1:1 space: exactly two different members), checks
   the fields' types, stamps `at` and produces the event. It doesn't apply the game's rules.
 - **Out:** every `game-*` event of the games in the user's 1:1 spaces, as irun consumes them. On connecting, the
@@ -94,7 +101,8 @@ sites.
 - **The bar** above the messages while the other member is waiting: "Danny wants to play — Join", and for the one who
   invited, "Waiting for Danny… — Cancel".
 - **The game screen:** a full-screen canvas over the space, in portrait. The score and whose turn it is at the top,
-  Leave in the corner. Drawn simply: ground, shelters, a figure, the missile and its trail, a flash on impact.
+  Leave in the corner. Drawn simply: ground, the shelter and the turret, a figure, the missile and its trail, the
+  shots, a flash on impact (in the air for a shot-down missile).
 - **Sound:** the siren is made with Web Audio (no sound files), rising and falling; the phone vibrates on impact.
 - **After a game,** a line in the space's bar: "You won 3–1" (not a shtoot: the game isn't kept in the history).
 
@@ -173,3 +181,5 @@ sites.
 - **The defender sees the siren and the arc,** so they can judge where it will land.
 - **First to 3,** roles swapping every round.
 - **An invite push** through meitar.
+- **One shelter and a turret** (2027-01-02), instead of two shelters: the defender's choice is to hide or to fight.
+  Both phones need the new app: an old one knows no `game-fired` and sees two shelters.

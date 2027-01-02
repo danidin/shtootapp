@@ -225,6 +225,8 @@ const start = async () => {
           await produce('game-launched', { game: msg.game, round: msg.round, email, angle: msg.angle, power: msg.power, at: now });
         } else if (msg.type === 'run' && isRound(msg.round) && isNumber(msg.x, 0, 100)) {
           await produce('game-ran', { game: msg.game, round: msg.round, email, x: msg.x, at: now });
+        } else if (msg.type === 'fire' && isRound(msg.round) && isNumber(msg.angle, 0, 180)) {
+          await produce('game-fired', { game: msg.game, round: msg.round, email, angle: msg.angle, at: now });
         } else if (msg.type === 'leave') {
           await produce('game-left', { game: msg.game, email, at: now });
         } else {

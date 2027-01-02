@@ -1,7 +1,8 @@
 // The missile game's rules (peh/game-rules.js, see GAME.md). Run: node --test tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WORLD, SIREN_MS, ROUND_GAP_MS, IDLE_MS, WIN, layout, flight, missileAt, defenderAt, inShelter, gameState } from '../peh/game-rules.js';
+import { WORLD, SIREN_MS, ROUND_GAP_MS, IDLE_MS, WIN, RELOAD_MS, layout, flight, missileAt, defenderAt, inShelter, shotAt,
+  gameState } from '../peh/game-rules.js';
 
 const A = 'a@t', B = 'b@t', G = '0123456789abcdef';
 const ev = (key, value) => ({ key, value: { game: G, ...value } });
@@ -10,13 +11,15 @@ const launched = (email, round, angle, power, at) => ev('game-launched', { round
 const ran = (email, round, x, at) => ev('game-ran', { round, email, x, at });
 const start = [joined(A, 1000), joined(B, 2000)]; // the game starts at 2000; A attacks round 1
 
-test('layout: the same on every device, shelters apart and on the street, the start near one but not in it', () => {
+test('layout: the same on every device, shelters and the turret apart and on the street, the start near a shelter but not in it', () => {
   assert.deepEqual(layout(G, 1), layout(G, 1));
   assert.notDeepEqual(layout(G, 1), layout(G, 2));
   let relaxed = 0;
   for (let i = 0; i < 2000; i++) {
-    const { shelters, start } = layout(`game${i}`, 1 + (i % 7));
+    const { shelters, turret, start } = layout(`game${i}`, 1 + (i % 7));
     assert.equal(shelters.length, WORLD.shelters);
+    assert.ok(turret >= WORLD.turretWidth / 2 && turret <= WORLD.width - WORLD.turretWidth / 2);
+    for (const s of shelters) assert.ok(Math.abs(s - turret) >= (WORLD.shelterWidth + WORLD.turretWidth) / 2 + WORLD.shelterGap);
     for (const s of shelters) assert.ok(s >= WORLD.shelterWidth / 2 && s <= WORLD.width - WORLD.shelterWidth / 2);
     for (let j = 1; j < shelters.length; j++) assert.ok(shelters[j] - shelters[j - 1] >= WORLD.shelterWidth + WORLD.shelterGap);
     assert.ok(start >= 0 && start <= WORLD.width);
@@ -150,6 +153,60 @@ test('a leave or 10 idle minutes ends the game', () => {
   assert.equal(gameState([...start, ev('game-left', { email: B, at: 3000 })], 3001).phase, 'ended');
   assert.equal(gameState(start, 2000 + IDLE_MS + 1).phase, 'ended');
   assert.equal(gameState(start, 2000 + IDLE_MS - 1).phase, 'aiming');
+});
+
+// A game and a shot that brings down a high lob: the defender runs to the turret at once and fires, once there, where
+// the missile will be when the shot gets there, with time for another shot before it.
+function interception() {
+  for (let i = 0; ; i++) {
+    const g = `turret${i}`;
+    const e = (key, value) => ({ key, value: { game: g, ...value } });
+    const events = [e('game-joined', { space: `${A},${B}`, email: A, at: 1000 }), e('game-joined', { space: `${A},${B}`, email: B, at: 2000 }),
+      e('game-launched', { round: 1, email: A, angle: 75, power: 1, at: 3000 }), e('game-ran', { round: 1, email: B, x: 0, at: 3100 })];
+    let s = gameState(events, 3100);
+    const { turret, start: x } = s.layout;
+    events[3].value.x = turret;
+    const there = 3100 + Math.abs(turret - x) / WORLD.speed * 1000;
+    for (let t = s.launch.liftoff; t < s.launch.impact - 500; t += 100) {
+      const m = missileAt(s.launch, t);
+      const d = Math.hypot(m.x - turret, m.y - WORLD.turretHeight);
+      const at = Math.round(t - d / WORLD.shotSpeed * 1000);
+      if (at < there + RELOAD_MS || d > WORLD.shotRange) continue; // room for a shot before it
+      const angle = Math.atan2(m.y - WORLD.turretHeight, m.x - turret) * 180 / Math.PI;
+      return { e, events, s, turret, at, angle, t };
+    }
+  }
+}
+
+test('the turret: a shot that reaches the missile brings it down, and the round ends there', () => {
+  const { e, events, s, turret, at, angle, t } = interception();
+  const all = [...events, e('game-fired', { round: 1, email: B, angle, at })];
+  const f = gameState(all, at);
+  assert.ok(f.launch.end < s.launch.impact && Math.abs(f.launch.end - t) < 200, `brought down at ${f.launch.end}, aimed at ${t}`);
+  const p = shotAt(turret, f.shots[0], f.launch.end), m = missileAt(f.launch, f.launch.end);
+  assert.ok(Math.hypot(p.x - m.x, p.y - m.y) <= WORLD.shotRadius);
+  const r = gameState(all, f.launch.end + 1);
+  assert.equal(r.phase, 'result');
+  assert.deepEqual([r.results[0].intercepted, r.results[0].hit, r.results[0].sheltered, r.score], [true, false, false, { [B]: 1 }]);
+  assert.equal(gameState(all, f.launch.end + ROUND_GAP_MS).round, 2);
+});
+
+test('the turret: ignored away from it, as the attacker, before reloading; a miss is still a hit', () => {
+  const { e, events, at, angle } = interception();
+  const shotBy = (email, a, t, evs = events) => gameState([...evs, e('game-fired', { round: 1, email, angle: a, at: t })], 60000);
+  // A miss: straight down the street.
+  let s = shotBy(B, 0, at);
+  assert.deepEqual([s.results[0].shots.length, s.results[0].hit, s.score], [1, true, { [A]: 1 }]);
+  // As the attacker.
+  s = shotBy(A, angle, at);
+  assert.deepEqual([s.results[0].shots.length, s.results[0].hit], [0, true]);
+  // Not at the turret: the run there taken away.
+  s = shotBy(B, angle, at, events.slice(0, 3));
+  assert.deepEqual([s.results[0].shots.length, s.results[0].hit], [0, true]);
+  // A miss, then the good shot too soon after it.
+  s = gameState([...events, e('game-fired', { round: 1, email: B, angle: 0, at: at - RELOAD_MS / 2 }),
+    e('game-fired', { round: 1, email: B, angle, at })], 60000);
+  assert.deepEqual([s.results[0].shots.length, s.results[0].hit], [1, true]);
 });
 
 test('inShelter', () => {

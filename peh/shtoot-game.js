@@ -2,7 +2,7 @@
 // screen. Moves go to the site's irun over a WebSocket; irun streams the game's events back, and the state is worked
 // out from them by peh/game-rules.js, the same on both phones.
 import { IRUN_URL } from './config.js';
-import { WORLD, gameState, missileAt, defenderAt, flight, inShelter } from './game-rules.js';
+import { WORLD, RELOAD_MS, gameState, missileAt, defenderAt, flight, inShelter, atTurret, shotAt } from './game-rules.js';
 
 const LEFT = -23, RIGHT = 102; // the part of the world shown: the launcher and the street
 const SIZE = 1.6; // figures and shelters are drawn this much larger than the world's units, to be seen on a phone
@@ -24,6 +24,7 @@ class ShtootGame extends HTMLElement {
     this.games = new Map(); // game ID -> { events, seen: Set of event texts }
     this.offset = 0; // the server's clock minus ours
     this.pending = []; // runs sent but not back yet, drawn at once
+    this.pendingShots = []; // the same for shots
     this.dismissed = new Set(); // finished games closed on this device
     this.lastResult = new Map(); // space -> "You won 3–1", this session
     this.shadowRoot.innerHTML = `
@@ -136,6 +137,9 @@ class ShtootGame extends HTMLElement {
     g.events.push({ key, value });
     if (key === 'game-ran' && value.email === this.userID) {
       this.pending = this.pending.filter(p => !(p.game === value.game && p.x === value.x));
+    }
+    if (key === 'game-fired' && value.email === this.userID) {
+      this.pendingShots = this.pendingShots.filter(p => !(p.game === value.game && p.angle === value.angle));
     }
     if (key === 'game-launched') this.launching = false;
     if (key === 'game-joined' && g.events.length === 1) this._invited(value);
@@ -275,14 +279,25 @@ class ShtootGame extends HTMLElement {
   sx(x) { return this.x0 + (x - LEFT) * this.scale; }
   sy(y) { return this.ground - y * this.scale; }
   wx(px) { return (px - this.x0) / this.scale + LEFT; }
+  wy(py) { return (this.ground - py) / this.scale; }
 
   _state() {
     const g = this.games.get(this.gameId);
     return g ? gameState(g.events, this.now()) : null;
   }
 
+  // The round's runs and shots, with our own that irun hasn't sent back yet.
+  _runs(s) {
+    return [...s.runs, ...this.pending.filter(p =>
+      p.game === this.gameId && p.round === s.round && !s.runs.some(r => r.x === p.x))].sort((a, b) => a.at - b.at);
+  }
+  _shots(s) {
+    return [...s.shots, ...this.pendingShots.filter(p =>
+      p.game === this.gameId && p.round === s.round && !s.shots.some(r => r.angle === p.angle))].sort((a, b) => a.at - b.at);
+  }
+
   // The attacker swipes (from anywhere) up and to the right: direction is the angle, length where it lands. The
-  // defender taps where to run.
+  // defender taps where to run, or, standing at the turret, the sky above the figure to shoot there.
   _setUpInput() {
     const screen = this.shadowRoot.querySelector('.screen');
     screen.addEventListener('pointerdown', (e) => {
@@ -293,7 +308,18 @@ class ShtootGame extends HTMLElement {
       if (s.phase === 'aiming' && s.attacker === this.userID && !this.launching) {
         this.aim = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY };
         screen.setPointerCapture(e.pointerId);
-      } else if (s.phase === 'flying' && s.defender === this.userID && this.now() < s.launch.impact) {
+      } else if (s.phase === 'flying' && s.defender === this.userID && this.now() < s.launch.end) {
+        const now = this.now();
+        const manned = atTurret(s.layout.turret, defenderAt(s.layout.start, this._runs(s), now));
+        if (manned && e.clientY < this.ground - this.scale * SIZE * 6) {
+          if (now - (this._shots(s).at(-1)?.at ?? -Infinity) < RELOAD_MS) return;
+          const a = Math.atan2(this.wy(e.clientY) - WORLD.turretHeight, this.wx(e.clientX) - s.layout.turret);
+          const angle = Math.round(Math.min(180, Math.max(0, a * 180 / Math.PI)) * 10) / 10;
+          if (this._send({ type: 'fire', game: this.gameId, round: s.round, angle })) {
+            this.pendingShots.push({ game: this.gameId, round: s.round, at: now, angle });
+          }
+          return;
+        }
         const x = Math.round(Math.min(WORLD.width, Math.max(0, this.wx(e.clientX))) * 100) / 100;
         if (this._send({ type: 'run', game: this.gameId, round: s.round, x })) {
           this.pending.push({ game: this.gameId, round: s.round, at: this.now(), x });
@@ -357,8 +383,8 @@ class ShtootGame extends HTMLElement {
     // runs are drawn at once, before irun sends them back.
     const round = showingResult && last ? last : s;
     const { layout, launch } = round;
-    const runs = showingResult ? round.runs : [...s.runs, ...this.pending.filter(p =>
-      p.game === this.gameId && p.round === s.round && !s.runs.some(r => r.x === p.x))].sort((a, b) => a.at - b.at);
+    const runs = showingResult ? round.runs : this._runs(s);
+    const shots = showingResult ? round.shots : this._shots(s);
 
     // The defender: behind the shelters, so inside one they're hidden.
     if (layout) {
@@ -385,8 +411,10 @@ class ShtootGame extends HTMLElement {
       }
       // Peeking from behind the dome, so drawn before it.
       const home = layout.shelters.find(c => inShelter([c], dx));
-      if (inside && home !== undefined && showingResult && now >= launch.impact) this._peek(who, home, now - launch.impact);
+      if (inside && home !== undefined && showingResult && now >= launch.end) this._peek(who, home, now - launch.end);
       for (const c of layout.shelters) this._shelter(c, inside && inShelter([c], dx) ? color : null);
+      // The turret, in front of whoever mans it, pointing where it last shot.
+      this._turret(layout.turret, shots.at(-1)?.angle ?? 90, atTurret(layout.turret, dx) ? color : null);
     }
 
     // The launcher, pointing where it's aimed (or was).
@@ -405,10 +433,10 @@ class ShtootGame extends HTMLElement {
       }
     }
 
-    // The missile and its trail, then the blast.
+    // The missile and its trail, the shots, then the blast: on the ground, or in the air if a shot brought it down.
     if (launch) {
-      const p = missileAt(launch, Math.min(now, launch.impact));
-      if (p && now < launch.impact) {
+      const p = missileAt(launch, Math.min(now, launch.end));
+      if (p && now < launch.end) {
         ctx.strokeStyle = 'rgba(255,200,120,0.5)';
         ctx.lineWidth = 2;
         ctx.beginPath();
@@ -422,21 +450,37 @@ class ShtootGame extends HTMLElement {
         const heading = Math.atan2(launch.v * Math.sin(launch.theta) - WORLD.g * s2, launch.v * Math.cos(launch.theta));
         this._missile(p, heading);
       }
-      const since = now - launch.impact;
+      if (now < launch.end) {
+        ctx.strokeStyle = '#fff59d';
+        ctx.lineWidth = 3;
+        for (const shot of shots) {
+          const q = shotAt(layout.turret, shot, now), tail = shotAt(layout.turret, shot, Math.max(shot.at, now - 60));
+          if (!q || !tail) continue;
+          ctx.beginPath(); ctx.moveTo(this.sx(tail.x), this.sy(tail.y)); ctx.lineTo(this.sx(q.x), this.sy(q.y)); ctx.stroke();
+        }
+      }
+      const since = now - launch.end;
       if (since >= 0 && since < FLASH_MS) {
         const r = WORLD.blast * this.scale * Math.min(1, since / 250);
         ctx.fillStyle = `rgba(255,${120 + Math.round(80 * (1 - since / FLASH_MS))},40,${0.8 * (1 - since / FLASH_MS)})`;
-        ctx.beginPath(); ctx.arc(this.sx(launch.impactX), this.ground, r, Math.PI, 0); ctx.fill();
+        ctx.beginPath();
+        if (launch.end < launch.impact) {
+          const q = missileAt(launch, launch.end);
+          ctx.arc(this.sx(q.x), this.sy(q.y), r * 0.6, 0, Math.PI * 2);
+        } else {
+          ctx.arc(this.sx(launch.impactX), this.ground, r, Math.PI, 0);
+        }
+        ctx.fill();
       }
-      if (since >= 0 && since < FLASH_MS && !this._boomed?.has(launch.impact)) {
-        (this._boomed ||= new Set()).add(launch.impact);
+      if (since >= 0 && since < FLASH_MS && !this._boomed?.has(launch.end)) {
+        (this._boomed ||= new Set()).add(launch.end);
         const hitMe = last?.launch === launch && last.hit && last.attacker !== me;
         navigator.vibrate?.(hitMe ? 400 : 80);
       }
     }
 
     // The siren, for the defender and the attacker alike, from the launch to the impact.
-    this._siren(!!(s.phase === 'flying' && s.launch && now < s.launch.impact));
+    this._siren(!!(s.phase === 'flying' && s.launch && now < s.launch.end));
 
     // Words.
     const mine = s.score[me] || 0, theirs = s.score[other] || 0;
@@ -455,6 +499,7 @@ class ShtootGame extends HTMLElement {
     if (s.phase === 'over') return s.winner === me ? 'You won! 🎉' : `${them} won.`;
     if (s.phase === 'result' && last) {
       const iAttacked = last.attacker === me;
+      if (last.intercepted) return iAttacked ? `${them} shot it down.` : 'Shot it down! 🎯 Your point.';
       if (last.hit) return iAttacked ? 'Caught in the open! 💥 Your point.' : `Caught in the open 💥 — ${them}'s point.`;
       return iAttacked ? `${them} made it to a shelter.` : 'Safe in the shelter! Your point.';
     }
@@ -464,7 +509,10 @@ class ShtootGame extends HTMLElement {
     }
     if (s.phase === 'flying') {
       const left = Math.max(0, Math.ceil((s.launch.impact - now) / 1000));
-      return s.defender === me ? `🚨 Incoming! Tap a shelter to run there (${left})` : `${them} is running… (${left})`;
+      if (s.defender !== me) return `${them} is running… (${left})`;
+      return atTurret(s.layout.turret, defenderAt(s.layout.start, this._runs(s), now))
+        ? `🎯 Tap the sky to shoot it down (${left})`
+        : `🚨 Incoming! Run to the shelter, or the turret to shoot (${left})`;
     }
     return '';
   }
@@ -550,6 +598,31 @@ class ShtootGame extends HTMLElement {
     }
     ctx.fillStyle = '#2b2d42';
     ctx.fillRect(px - half * 0.3, base - height * 0.55, half * 0.6, height * 0.55);
+  }
+
+  // The turret: a base as wide as it counts for, and a barrel from the height its shots start at. Outlined in the
+  // defender's colour when they're at it.
+  _turret(x, angle, occupant) {
+    const { ctx } = this;
+    const k = this.scale * SIZE, px = this.sx(x), pivot = this.sy(WORLD.turretHeight);
+    const half = WORLD.turretWidth / 2 * this.scale;
+    ctx.save();
+    ctx.translate(px, pivot);
+    ctx.rotate(-angle * Math.PI / 180);
+    ctx.fillStyle = '#9aa58a';
+    ctx.fillRect(0, -k * 0.35, k * 3, k * 0.7);
+    ctx.restore();
+    ctx.fillStyle = '#556b2f';
+    ctx.beginPath();
+    ctx.moveTo(px - half, this.ground); ctx.lineTo(px - half * 0.6, pivot); ctx.lineTo(px + half * 0.6, pivot); ctx.lineTo(px + half, this.ground);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath(); ctx.arc(px, pivot, half * 0.6, Math.PI, 0); ctx.fill();
+    if (occupant) {
+      ctx.strokeStyle = occupant;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
   }
 
   _launcher(angle) {
