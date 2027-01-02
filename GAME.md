@@ -1,0 +1,122 @@
+# The missile game
+
+A game for the two members of a 1:1 space. One launches a missile with a swipe; the other hears a siren, sees it fly
+and has to reach a shelter before it lands. Roles swap every round; first to 3 points wins.
+
+## How a game goes
+
+1. Either member taps 🚀 in a 1:1 space. The other gets a push ("Danny wants to play 🚀") and, in the space, a bar:
+   "Danny wants to play — Join".
+2. When both have joined, both see the same screen: a street from the side, a few shelters, the defender on the
+   street, and the launcher off the left edge.
+3. **The attacker** swipes up and to the right from the launcher: the swipe's direction is the launch angle, its length
+   the power. A high lob flies longer and gives the defender more time; a flat shot is quicker but harder to aim.
+   The attacker sees the defender run, live.
+4. **The defender** hears a siren the moment the missile is launched and sees it fly. They tap a spot on the street to
+   run there. At impact they're safe inside a shelter or outside the blast; anywhere else, they're hit.
+5. A hit scores for the attacker, a survival for the defender. After 4 s showing the result, the next round starts
+   with the roles swapped. First to 3 wins. Either member can leave at any time, which ends the game.
+
+## The world
+
+All in street units: the street runs from x = 0 to 100, the launcher stands at x = −20.
+
+| | Value (tuned in step 3) |
+|---|---|
+| Shelters | 3, each 6 wide, placed from the game's seed, at least 10 apart |
+| Defender's start | from the seed, at least 15 from every shelter |
+| Defender's speed | 4 per second |
+| Blast radius | 8 |
+| Flight | a plain ballistic arc; angle clamped to 15°–80°, power so it lands between x = 0 and 100; about 4 to 15 s |
+| Siren | 1.5 s between the launch and lift-off: covers the time the launch takes to reach the defender |
+
+The seed is a hash of the game's ID, so the layout is the same on both phones without being sent.
+
+## Events
+
+Each move is an event in Partzoof, keyed `game-*`, like everything else in Shtoot. irun stamps each with its time,
+`at` (ms, the server's clock; both sites' clocks are NTP-synced).
+
+| Key | Value | Sent when |
+|---|---|---|
+| `game-joined` | `{ game, space, email, at }` | A member taps 🚀 (a new `game` ID) or Join (the existing one) |
+| `game-launched` | `{ game, round, email, angle, power, at }` | The round's attacker swipes |
+| `game-ran` | `{ game, round, email, x, at }` | The defender taps a spot: run there from wherever they are |
+| `game-left` | `{ game, email, at }` | Either member leaves |
+
+**The outcome is worked out from the events, not announced.** The launch fixes the impact's time and place; the
+defender's `game-ran` events before the impact fix where they were. Every app, and anything reading Partzoof later,
+gets the same result, so there's no referee, and no question of which site's irun decides. The rules live in one
+module, `peh/game-rules.js`, used by the app:
+
+- The game starts once both members of the space have joined it. Round 1's attacker is the member who joined first.
+- Round *n* starts 4 s after round *n − 1*'s impact (at the second join for round 1). Its attacker is whoever defended
+  round *n − 1*.
+- The first `game-launched` of a round from its attacker counts; any other launch is ignored. So is a `game-ran` not
+  from the defender, or at or after the impact.
+- A `game-left`, or a game with no event for 10 minutes, ends it.
+
+An event that breaks these rules is ignored by everyone alike.
+
+## irun
+
+A small service, like kis: **irun** (Hebrew: event), at `irun.shtoot.net` and `irun2.shtoot.net`, port 4500, on both
+sites.
+
+- **One WebSocket per app,** `wss://irun[2].shtoot.net/ws`, with the session token as the first message.
+- **In:** `join`, `launch`, `run`, `leave` messages. irun checks the session (boris's keys, as everywhere) and that the
+  sender is one of the two members of the space the game is in (a 1:1 space: exactly two different members), checks
+  the fields' types, stamps `at` and produces the event. It doesn't apply the game's rules.
+- **Out:** every `game-*` event of the games in the user's 1:1 spaces, as irun consumes them. On connecting, the
+  events of the user's games that haven't ended, so an app that reconnects (or switches site) mid-game catches up;
+  and the server's time, so the app can place `at` on its own clock.
+- **State:** the events of games that haven't ended, in memory, read from Partzoof at boot like the other services.
+  Nothing else.
+
+## meitar
+
+- On a `game-joined` that starts a game (a new `game` ID), a push to the other member: `type: 'game'`, with `game`,
+  `space` and `senderID`. Android shows "wants to play 🚀" and opens the space; the web does the same while the page
+  is open.
+- A game is pushed once, and not at all if it's more than a minute old by the time meitar reads it.
+
+## The app
+
+- **🚀** in the header of a 1:1 space. Tapping it starts a game (or joins the one waiting).
+- **The bar** above the messages while the other member is waiting: "Danny wants to play — Join", and for the one who
+  invited, "Waiting for Danny… — Cancel".
+- **The game screen:** a full-screen canvas over the space, in portrait. The score and whose turn it is at the top,
+  Leave in the corner. Drawn simply: ground, shelters, a figure, the missile and its trail, a flash on impact.
+- **Sound:** the siren is made with Web Audio (no sound files), rising and falling; the phone vibrates on impact.
+- **After a game,** a line in the space's bar: "You won 3–1" (not a shtoot: the game isn't kept in the history).
+
+## What this isn't
+
+- **Fair against a cheater:** the rules run in the apps, and irun doesn't check them. Between two friends that's fine;
+  a modified app could only ignore events it doesn't like on its own screen.
+- **Real-time to the frame:** a move takes about 0.1–0.3 s to reach the other phone (to Partzoof and back). The
+  defender's runs are targets with times, so the attacker's screen shows them smoothly, a moment late.
+
+## Steps
+
+1. **irun:** the service, its WebSocket and its checks, a compose file like kis's. Tested locally against a throwaway
+   Kafka: two users joining, a launch, runs, the stream to both, catching up on reconnect, a stranger and a 3-member
+   space refused.
+2. **Hosts:** DNS `irun` (→ michaelserv) and `irun2` (→ the load balancer, 129.159.149.175) — you add these; Caddy
+   blocks on both sites, irun in `michaelserv/docker-compose.yml` and `oci/docker-compose.yml`, `deploy.sh`'s
+   directories. The Micro has about 500 MB free: irun should stay well under 100 MB.
+3. **`peh/game-rules.js`:** the world from the seed, the flight, the defender's position, the rounds and the score, as
+   plain functions of the events. Unit-tested in Node; the constants tuned here.
+4. **peh, the game:** 🚀, the bar, the game screen (swipe, tap, drawing, siren), the WebSocket to the site's irun
+   (`IRUN_URL` in `config.js`). Tested with two browsers, one with touch.
+5. **meitar and Android:** the invite push; `ShtootMessagingService` shows `type: 'game'` and opens the space.
+6. **Release:** deploy both sites (irun, meitar), push peh, build Android.
+
+## Decisions
+
+- **A service of its own,** not game moves as shtoots: they'd fill the message list, the history store and meitar's
+  pushes, and ozen is shtoots only.
+- **No referee:** the result follows from the events by the same rules everywhere.
+- **The defender sees the siren and the arc,** so they can judge where it will land.
+- **First to 3,** roles swapping every round.
+- **An invite push** through meitar.
