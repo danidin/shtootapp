@@ -155,6 +155,10 @@ sites.
    two-browser game and invite; meitar's invites as above, a `game-joined` in `shtootapp-events` ignored.
 6. **Release:** create `shtootapp-games` (`create-games-topic`, from any node: the cluster doesn't create topics on
    its own), then deploy both sites (irun, meitar), push peh, build Android.
+   **Done** (2027-01-02): the topic created (3 replicas, node 1 leading), both sites deployed and healthy, peh pushed,
+   Android v52 built. The Android sync copies a list of peh files: `shtoot-game.js` and `game-rules.js` were added
+   to it in `android/scripts/sync-peh.js`. Still to try on phones: the siren, the vibration, the invite push, the
+   swipe and the taps.
 
 ## Decisions
 

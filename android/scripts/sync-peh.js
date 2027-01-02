@@ -67,6 +67,8 @@ const filesToTransform = [
   'identity.js',
   'envelope.js',
   'history.js',
+  'shtoot-game.js',
+  'game-rules.js',
 ];
 
 for (const file of filesToTransform) {
