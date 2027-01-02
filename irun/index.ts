@@ -1,6 +1,7 @@
 // irun: the game service (see GAME.md). Takes the players' moves over a WebSocket, writes each to Partzoof as a game-*
-// event, and streams the events of their games back to both players. It doesn't apply the game's rules: every app
-// works out the result from the events. All state comes from Partzoof events, like every service's.
+// event in a topic of its own, and streams the events of their games back to both players. It doesn't apply the
+// game's rules: every app works out the result from the events. All state comes from Partzoof events, like every
+// service's.
 import express from 'express';
 import { createServer } from 'http';
 import { randomBytes } from 'crypto';
@@ -9,7 +10,8 @@ import confluentKafka from '@confluentinc/kafka-javascript';
 import { addSigningKey, verifySession } from './auth.js';
 
 const PORT = Number(process.env.IRUN_PORT || 4500);
-const topic = 'shtootapp-events';
+const topic = 'shtootapp-events'; // boris's signing keys
+const GAMES_TOPIC = 'shtootapp-games'; // the moves, kept for a day (see GAME.md)
 
 const { Kafka } = confluentKafka.KafkaJS;
 const kafka = new Kafka({
@@ -53,14 +55,14 @@ const sendTo = (ws: WebSocket, msg: object) => {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
 };
 
-const applyEvent = (key: string | undefined, valueStr: string | undefined) => {
+const applyEvent = (from: string, key: string | undefined, valueStr: string | undefined) => {
   if (!key || !valueStr) return;
-  if (key === 'signing-key-published') {
+  if (from === topic && key === 'signing-key-published') {
     const value = parse(key, valueStr);
     if (value?.kid && value?.publicKey) addSigningKey(value.kid, value.publicKey);
     return;
   }
-  if (!key.startsWith('game-')) return;
+  if (from !== GAMES_TOPIC || !key.startsWith('game-')) return;
   const value = parse(key, valueStr);
   if (!isId(value?.game) || !Number.isSafeInteger(value?.at)) return;
   let game = games.get(value.game);
@@ -95,19 +97,21 @@ const endIdleGames = () => {
   for (const [id, game] of games) if (now - game.lastAt > IDLE_MS) games.delete(id);
 };
 
-// Resolves once the topic has been read up to where it ended at boot, so irun knows boris's keys and the games in
-// progress before it answers anyone.
+// Resolves once both topics have been read up to where they ended at boot, so irun knows boris's keys and the games
+// in progress before it answers anyone.
 const startConsumer = async () => {
   const admin = kafka.admin();
   await admin.connect();
-  const bootEnd = new Map<number, number>();
-  try {
-    for (const { partition, high } of await admin.fetchTopicOffsets(topic)) {
-      if (Number(high) > 0) bootEnd.set(partition, Number(high));
+  const bootEnd = new Map<string, number>(); // "topic:partition" -> its end at boot
+  for (const t of [topic, GAMES_TOPIC]) {
+    try {
+      for (const { partition, high } of await admin.fetchTopicOffsets(t)) {
+        if (Number(high) > 0) bootEnd.set(`${t}:${partition}`, Number(high));
+      }
+    } catch (err: any) {
+      // A new Kafka has no topic until the first event: nothing to catch up on.
+      if (err?.type !== 'ERR_UNKNOWN_TOPIC_OR_PART') throw err;
     }
-  } catch (err: any) {
-    // A new Kafka has no topic until the first event: nothing to catch up on.
-    if (err?.type !== 'ERR_UNKNOWN_TOPIC_OR_PART') throw err;
   }
   await admin.disconnect();
   let caughtUp!: () => void;
@@ -116,13 +120,13 @@ const startConsumer = async () => {
 
   const consumer = kafka.consumer({ kafkaJS: { groupId: `irun-${Math.random()}`, fromBeginning: true } });
   await consumer.connect();
-  await consumer.subscribe({ topic });
+  await consumer.subscribe({ topics: [topic, GAMES_TOPIC] });
   await consumer.run({
-    eachMessage: async ({ partition, message }) => {
-      applyEvent(message.key?.toString(), message.value?.toString());
-      const end = bootEnd.get(partition);
+    eachMessage: async ({ topic: from, partition, message }) => {
+      applyEvent(from, message.key?.toString(), message.value?.toString());
+      const end = bootEnd.get(`${from}:${partition}`);
       if (end !== undefined && Number(message.offset) >= end - 1) {
-        bootEnd.delete(partition);
+        bootEnd.delete(`${from}:${partition}`);
         if (bootEnd.size === 0) caughtUp();
       }
     },
@@ -141,7 +145,8 @@ const start = async () => {
   console.log('[irun] Caught up with Partzoof.');
   setInterval(endIdleGames, 60 * 1000);
 
-  const produce = (key: string, value: object) => producer.send({ topic, messages: [{ key, value: JSON.stringify(value) }] });
+  const produce = (key: string, value: object) =>
+    producer.send({ topic: GAMES_TOPIC, messages: [{ key, value: JSON.stringify(value) }] });
 
   const app = express();
   app.get('/health', (_req, res) => {

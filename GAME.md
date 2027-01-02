@@ -36,8 +36,10 @@ longer shots.
 
 ## Events
 
-Each move is an event in Partzoof, keyed `game-*`, like everything else in Shtoot. irun stamps each with its time,
-`at` (ms, the server's clock; both sites' clocks are NTP-synced).
+Each move is an event in Partzoof, keyed `game-*`, in a topic of its own: `shtootapp-games`, kept for a day (a game
+ends after 10 minutes without a move), one partition on all three nodes like `shtootapp-events`
+(`create-games-topic` in `partzoof/cluster.yml`). irun stamps each with its time, `at` (ms, the server's clock;
+both sites' clocks are NTP-synced).
 
 | Key | Value | Sent when |
 |---|---|---|
@@ -47,7 +49,7 @@ Each move is an event in Partzoof, keyed `game-*`, like everything else in Shtoo
 | `game-left` | `{ game, email, at }` | Either member leaves |
 
 **The outcome is worked out from the events, not announced.** The launch fixes the impact's time and place; the
-defender's `game-ran` events before the impact fix where they were. Every app, and anything reading Partzoof later,
+defender's `game-ran` events before the impact fix where they were. Every app, and anything reading the topic later,
 gets the same result, so there's no referee, and no question of which site's irun decides. The rules live in one
 module, `peh/game-rules.js`, used by the app:
 
@@ -72,8 +74,8 @@ sites.
 - **Out:** every `game-*` event of the games in the user's 1:1 spaces, as irun consumes them. On connecting, the
   events of the user's games that haven't ended, so an app that reconnects (or switches site) mid-game catches up;
   and the server's time, so the app can place `at` on its own clock.
-- **State:** the events of games that haven't ended, in memory, read from Partzoof at boot like the other services.
-  Nothing else.
+- **State:** the events of games that haven't ended, in memory, read from `shtootapp-games` at boot, and boris's
+  signing keys from `shtootapp-events`. Nothing else.
 
 ## meitar
 
@@ -148,12 +150,18 @@ sites.
    member only; the second join, a launch and a start two minutes old pushed nothing; after a restart, nothing again,
    and a repeated join of the old game nothing; shtoots still pushed. The web notification, tested in two browsers:
    shown when the other space is on screen, not when this one is.
-6. **Release:** deploy both sites (irun, meitar), push peh, build Android.
+   **Moved to `shtootapp-games`** (2027-01-02). Tested again with a local Kafka that doesn't create topics: irun's
+   checks, including the restart, with the moves in `shtootapp-games` and none in `shtootapp-events`; the
+   two-browser game and invite; meitar's invites as above, a `game-joined` in `shtootapp-events` ignored.
+6. **Release:** create `shtootapp-games` (`create-games-topic`, from any node: the cluster doesn't create topics on
+   its own), then deploy both sites (irun, meitar), push peh, build Android.
 
 ## Decisions
 
 - **A service of its own,** not game moves as shtoots: they'd fill the message list, the history store and meitar's
   pushes, and ozen is shtoots only.
+- **A topic of its own:** moves are many and matter for minutes; `shtootapp-events` keeps everything forever, and
+  every service reads all of it at boot.
 - **No referee:** the result follows from the events by the same rules everywhere.
 - **The defender sees the siren and the arc,** so they can judge where it will land.
 - **First to 3,** roles swapping every round.

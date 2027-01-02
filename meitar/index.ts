@@ -55,8 +55,10 @@ interface Shtoot {
 // Who sent each shtoot, by ID, read by the token reader: a reaction is pushed to the sender of the shtoot it's for.
 const senders = new Map<string, string>();
 
-// The offset of the game-joined event that started each game (see GAME.md), read by the token reader: only that one
-// sends the invite.
+// The game's moves are in a topic of their own (see GAME.md).
+const GAMES_TOPIC = 'shtootapp-games';
+// The offset of the game-joined event that started each game, read by the token reader: only that one sends the
+// invite.
 const gameStarts = new Map<string, number>();
 // An invite more than this old when meitar reads it isn't pushed: the game has likely been given up on.
 const MAX_INVITE_AGE = 60 * 1000;
@@ -125,7 +127,8 @@ const sendPush = async (recipient: string, tokens: string[], data: Record<string
 };
 
 // A meitar on each site (see CLUSTER.md), so two jobs:
-// - Tokens: every meitar reads the whole topic on boot, with a group of its own, and keeps every token.
+// - Tokens: every meitar reads the whole topic on boot (and the games topic, for invites), with a group of its own,
+//   and keeps every token.
 // - Pushes: one consumer group shared by all meitars, so with one partition Kafka gives the shtoots to one meitar at a
 //   time, and to another when it leaves or stops answering. Pushes resume from the group's committed offset, so a
 //   handover skips nothing (at worst a push goes out twice). A brand-new group starts at the end.
@@ -133,18 +136,18 @@ const PUSH_GROUP = 'meitar-push';
 // A meitar that comes back after a long gap doesn't push old news.
 const MAX_PUSH_AGE = 60 * 60 * 1000;
 
-// How far the token reader has got: every event before this offset is applied. A shtoot is pushed only once the
-// tokens registered before it are known.
-let tokensAt = -1;
+// How far the token reader has got in each topic: every event before this offset is applied. A shtoot is pushed only
+// once the tokens registered before it are known (and the senders of every shtoot up to there), an invite once the
+// game's first join is.
+const readAt = new Map<string, number>();
 let waiting: (() => void)[] = [];
-const tokensMoved = () => {
+const readMoved = () => {
   const woken = waiting;
   waiting = [];
   woken.forEach(resolve => resolve());
 };
-// Also the senders of every shtoot up to there.
-const tokensPast = async (offset: number) => {
-  while (tokensAt <= offset) await new Promise<void>(resolve => waiting.push(resolve));
+const readPast = async (from: string, offset: number) => {
+  while ((readAt.get(from) ?? -1) <= offset) await new Promise<void>(resolve => waiting.push(resolve));
 };
 
 const parse = (key: string, valueStr: string) => {
@@ -169,9 +172,9 @@ const start = async () => {
 
   const tokenReader = kafka.consumer({ kafkaJS: { groupId: `meitar-${Math.random()}`, fromBeginning: true } });
   await tokenReader.connect();
-  await tokenReader.subscribe({ topic });
+  await tokenReader.subscribe({ topics: [topic, GAMES_TOPIC] });
   await tokenReader.run({
-    eachMessage: async ({ message }) => {
+    eachMessage: async ({ topic: from, message }) => {
       const key = message.key?.toString();
       const valueStr = message.value?.toString();
       if (key === 'fcm-token-registered' || key === 'fcm-token-removed') {
@@ -181,7 +184,7 @@ const start = async () => {
       } else if (key === 'shtoot-said') {
         const value = valueStr && parse(key, valueStr);
         if (typeof value?.ID === 'string' && typeof value?.userID === 'string') senders.set(value.ID, value.userID);
-      } else if (key === 'game-joined') {
+      } else if (from === GAMES_TOPIC && key === 'game-joined') {
         const value = valueStr && parse(key, valueStr);
         const game = value?.game;
         if (typeof game === 'string' && !gameStarts.has(game)) gameStarts.set(game, Number(message.offset));
@@ -189,8 +192,8 @@ const start = async () => {
         const value = valueStr && parse(key, valueStr);
         if (value?.kid && value?.publicKey) addSigningKey(value.kid, value.publicKey);
       }
-      tokensAt = Number(message.offset) + 1;
-      tokensMoved();
+      readAt.set(from, Number(message.offset) + 1);
+      readMoved();
     },
   });
 
@@ -198,25 +201,25 @@ const start = async () => {
   // be pushed again by the one that takes over.
   const pusher = kafka.consumer({ kafkaJS: { groupId: PUSH_GROUP, fromBeginning: false, autoCommit: false } });
   await pusher.connect();
-  await pusher.subscribe({ topic });
+  await pusher.subscribe({ topics: [topic, GAMES_TOPIC] });
   await pusher.run({
-    eachMessage: async ({ partition, message }) => {
-      const shtoot = message.key?.toString() === 'shtoot-said' && message.value
+    eachMessage: async ({ topic: from, partition, message }) => {
+      const shtoot = from === topic && message.key?.toString() === 'shtoot-said' && message.value
         && Date.now() - Number(message.timestamp) <= MAX_PUSH_AGE
         && parse('shtoot-said', message.value.toString());
       if (shtoot) {
-        await tokensPast(Number(message.offset));
+        await readPast(topic, Number(message.offset));
         await pushShtoot(shtoot).catch(err => console.error('[meitar] FCM push failed:', err));
       }
-      const invite = message.key?.toString() === 'game-joined' && message.value &&
+      const invite = from === GAMES_TOPIC && message.key?.toString() === 'game-joined' && message.value &&
         Date.now() - Number(message.timestamp) <= MAX_INVITE_AGE && parse('game-joined', message.value.toString());
       if (invite) {
-        await tokensPast(Number(message.offset));
+        await readPast(GAMES_TOPIC, Number(message.offset));
         if (gameStarts.get(invite.game) === Number(message.offset)) {
           await pushGame(invite).catch(err => console.error('[meitar] FCM push failed:', err));
         }
       }
-      await pusher.commitOffsets([{ topic, partition, offset: String(Number(message.offset) + 1) }]);
+      await pusher.commitOffsets([{ topic: from, partition, offset: String(Number(message.offset) + 1) }]);
     },
   });
 
@@ -229,7 +232,7 @@ const start = async () => {
 
   console.log('[meitar] Listening for events.');
 
-  if (bootEnd > 0) await tokensPast(bootEnd - 1);
+  if (bootEnd > 0) await readPast(topic, bootEnd - 1);
   serve();
 };
 

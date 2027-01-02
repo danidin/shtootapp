@@ -46,6 +46,17 @@ services:
       # and read locally when it's up. Kafka moves leadership back to it a few minutes after it returns.
       "--replica-assignment", "1:2:3", "--config", "min.insync.replicas=2"]
 
+  # The missile game's moves (see GAME.md): like shtootapp-events, but kept for a day, since a game ends after 10 minutes
+  # without a move. Run once, like create-topic:
+  #   docker compose -f cluster.yml run --rm create-games-topic
+  create-games-topic:
+    image: confluentinc/cp-kafka:8.1.0
+    network_mode: host
+    profiles: [setup]
+    entrypoint: ["kafka-topics", "--create", "--if-not-exists", "--topic", "shtootapp-games",
+      "--bootstrap-server", "${PARTZOOF_NODE_IP}:9092",
+      "--replica-assignment", "1:2:3", "--config", "min.insync.replicas=2", "--config", "retention.ms=86400000"]
+
 volumes:
   # Not kafka-data: on michaelserv that's still the old broker's, kept for rollback at the move.
   kafka-cluster-data:
