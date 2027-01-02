@@ -1,6 +1,7 @@
-// The missile game (see GAME.md): a bar above the messages of a 1:1 space (🚀 Play, Join, Waiting…) and the game
-// screen. Moves go to the site's irun over a WebSocket; irun streams the game's events back, and the state is worked
-// out from them by peh/game-rules.js, the same on both phones.
+// The missile game (see GAME.md): the game screen, and what the messages of a 1:1 space need from it (play() for the
+// 🚀 button, actionFor() and act() for the Join and Cancel on a game's system shtoot). Moves go to the site's irun
+// over a WebSocket; irun streams the game's events back, and the state is worked out from them by peh/game-rules.js,
+// the same on both phones. It tells the page (a shtoot-game event) when a game starts or ends, or irun comes or goes.
 import { IRUN_URL } from './config.js';
 import { WORLD, RELOAD_MS, gameState, missileAt, defenderAt, flight, inShelter, atTurret, shotAt } from './game-rules.js';
 
@@ -26,17 +27,10 @@ class ShtootGame extends HTMLElement {
     this.pending = []; // runs sent but not back yet, drawn at once
     this.pendingShots = []; // the same for shots
     this.dismissed = new Set(); // finished games closed on this device
-    this.lastResult = new Map(); // space -> "You won 3–1", this session
+    this.said = new Set(); // games whose result this device (the winner's) has sent, this session
     this.shadowRoot.innerHTML = `
       <style>
         :host { display: block; }
-        .bar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; font-size: 0.9em; min-height: 0; }
-        .bar:empty { display: none; }
-        .bar .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .bar button { padding: 3px 10px; margin: 0 0 6px; border-radius: 14px; border: 1px solid light-dark(#0066cc, #6ab0ff);
-          background: none; color: light-dark(#0066cc, #6ab0ff); cursor: pointer; font-size: 0.95em; }
-        .bar button.primary { background: light-dark(#0066cc, #6ab0ff); color: light-dark(white, #121212); }
-        .bar button:disabled { opacity: 0.5; }
         .screen { position: fixed; inset: 0; z-index: 20; background: #0b1020; touch-action: none; user-select: none; -webkit-user-select: none; }
         .screen[hidden] { display: none; }
         canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -51,7 +45,6 @@ class ShtootGame extends HTMLElement {
           border: none; border-radius: 22px; background: white; color: #0b1020; cursor: pointer; }
         .done[hidden] { display: none; }
       </style>
-      <div class="bar"></div>
       <div class="screen" hidden>
         <canvas></canvas>
         <div class="top"><div class="score"></div><div class="status"></div></div>
@@ -61,7 +54,6 @@ class ShtootGame extends HTMLElement {
   }
 
   connectedCallback() {
-    this.barEl = this.shadowRoot.querySelector('.bar');
     this.screenEl = this.shadowRoot.querySelector('.screen');
     this.canvas = this.shadowRoot.querySelector('canvas');
     this.ctx = this.canvas.getContext('2d');
@@ -70,10 +62,6 @@ class ShtootGame extends HTMLElement {
     this.doneBtn = this.shadowRoot.querySelector('.done');
     this.shadowRoot.querySelector('.leave').onclick = () => this._leave();
     this.doneBtn.onclick = () => this._close();
-    this.barEl.addEventListener('click', (e) => {
-      const action = e.target.closest('button')?.dataset.action;
-      if (action) this._barAction(action);
-    });
     this._setUpInput();
     window.addEventListener('shtoot-space', () => this._update());
     window.addEventListener('popstate', () => this._update());
@@ -102,6 +90,7 @@ class ShtootGame extends HTMLElement {
         this.connected = true;
         this._tries = 0;
         this._update();
+        this._changed();
       } else if (msg.type === 'event') {
         this._addEvent(msg.key, msg.value);
       }
@@ -110,6 +99,7 @@ class ShtootGame extends HTMLElement {
       if (this.ws !== ws) return;
       this.connected = false;
       this._update();
+      this._changed();
       this._reconnect();
     };
   }
@@ -142,27 +132,20 @@ class ShtootGame extends HTMLElement {
       this.pendingShots = this.pendingShots.filter(p => !(p.game === value.game && p.angle === value.angle));
     }
     if (key === 'game-launched') this.launching = false;
-    if (key === 'game-joined' && g.events.length === 1) this._invited(value);
     this._update();
+    if (key === 'game-joined' || key === 'game-left') this._changed();
   }
 
-  // The other member started a game: a notification, as on Android (which gets it from meitar), unless this space is
-  // on screen, where the bar asks. Not for a game over a minute old, which irun may still send after a reload.
-  async _invited({ game, space, email, at }) {
-    if (email === this.userID || at < this.now() - 60000) return;
-    if (document.visibilityState === 'visible' && this._space()?.space === space) return;
-    if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    const options = { body: 'wants to play 🚀', tag: `game-${game}` };
-    const registration = await navigator.serviceWorker?.getRegistration().catch(() => null);
-    if (registration) registration.showNotification(email, options);
-    else try { new Notification(email, options); } catch (_) {}
+  // The messages show Join or Cancel by what actionFor says.
+  _changed() {
+    window.dispatchEvent(new Event('shtoot-game'));
   }
 
   now() {
     return Date.now() + this.offset;
   }
 
-  // ---- which game, and the bar ----
+  // ---- which game ----
 
   _space() {
     const space = new URLSearchParams(location.search).get('space') || '';
@@ -185,39 +168,37 @@ class ShtootGame extends HTMLElement {
     return best;
   }
 
+  // The game screen is open while a game in this space is being played.
   _update() {
-    const here = this._space();
     const current = this._current();
-    const other = here?.members.find(m => m !== this.userID);
-    let bar = '';
-    if (!here) {
-      bar = '';
-    } else if (!current) {
-      const last = this.lastResult.get(here.space);
-      bar = `<span class="text">${last ? this._esc(last) : ''}</span>
-        <button data-action="play" ${this.connected ? '' : 'disabled'}>🚀 ${last ? 'Play again' : 'Play'}</button>`;
-    } else if (current.state.phase === 'waiting') {
-      bar = current.state.members.includes(this.userID)
-        ? `<span class="text">Waiting for ${this._esc(nameOf(other))}…</span><button data-action="cancel">Cancel</button>`
-        : `<span class="text">${this._esc(nameOf(other))} wants to play 🚀</span><button class="primary" data-action="join">Join</button>`;
-    }
-    if (this.barEl.innerHTML !== bar) this.barEl.innerHTML = bar;
     const playing = current && current.state.phase !== 'waiting';
     if (playing && this.screenEl.hidden) this._open(current.id);
     else if (playing) this.gameId = current.id; // a newer game than the one on screen
     if (!playing && !this.screenEl.hidden) this._hide();
   }
 
-  _esc(s) {
-    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  }
-
-  _barAction(action) {
+  // 🚀: joins the game the other member started, or starts one (not a second one while ours waits).
+  play() {
     this._audio(); // a tap: the music may play later
     const current = this._current();
-    if (action === 'play') this._send({ type: 'join', space: this._space()?.space });
-    if (action === 'join' && current) this._send({ type: 'join', game: current.id });
-    if (action === 'cancel' && current) this._send({ type: 'leave', game: current.id });
+    if (current?.state.phase === 'waiting') return this.act(current.id);
+    if (!current) this._send({ type: 'join', space: this._space()?.space });
+  }
+
+  // What the game's system shtoot offers while it waits for the second member: 'Join', 'Cancel' (ours), or null.
+  actionFor(id) {
+    const g = this.games.get(id);
+    if (!g || !this.connected) return null;
+    const s = gameState(g.events, this.now());
+    if (s.phase !== 'waiting') return null;
+    return s.members.includes(this.userID) ? 'Cancel' : 'Join';
+  }
+
+  act(id) {
+    this._audio();
+    const action = this.actionFor(id);
+    if (action === 'Join') this._send({ type: 'join', game: id });
+    if (action === 'Cancel') this._send({ type: 'leave', game: id });
   }
 
   // ---- the game screen ----
@@ -247,14 +228,9 @@ class ShtootGame extends HTMLElement {
     this._hide();
   }
 
-  // A finished game: the result stays in the bar, and irun can forget the game.
+  // A finished game: irun can forget it (the result is a system shtoot in the space).
   _close() {
-    const g = this.games.get(this.gameId);
-    if (g) {
-      const s = gameState(g.events, this.now());
-      const other = s.members.find(m => m !== this.userID);
-      const mine = s.score[this.userID] || 0, theirs = s.score[other] || 0;
-      this.lastResult.set(s.space, s.winner === this.userID ? `You won ${mine}–${theirs} 🎉` : `${nameOf(other)} won ${theirs}–${mine}`);
+    if (this.games.has(this.gameId)) {
       this.dismissed.add(this.gameId);
       this._send({ type: 'leave', game: this.gameId });
     }
@@ -367,6 +343,11 @@ class ShtootGame extends HTMLElement {
     const me = this.userID, other = s.members.find(m => m !== me);
     const last = s.results.at(-1);
     const showingResult = s.phase === 'result' || s.phase === 'over';
+    // The winner's app says the result in the space, once.
+    if (s.winner === me && !this.said.has(this.gameId) &&
+      this._send({ type: 'result', game: this.gameId, won: s.score[me], lost: s.score[other] || 0 })) {
+      this.said.add(this.gameId);
+    }
 
     // Sky, ground.
     const sky = ctx.createLinearGradient(0, 0, 0, this.ground);

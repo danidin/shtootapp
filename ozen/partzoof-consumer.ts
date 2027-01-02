@@ -37,12 +37,13 @@ const applyEvent = (key: string | undefined, valueStr: string | undefined, ts: n
   if (key === 'shtoot-said') {
     if (!value?.ID || shtootIDs.has(value.ID)) return;
     shtootIDs.add(value.ID);
-    const { media, sig, reaction, ref, ...rest } = value;
+    const { media, sig, reaction, ref, game, ...rest } = value;
     const shtoot: Shtoot = { ...rest, space: normalizeSpace(value.space), timestamp: ts };
     if (typeof media?.id === 'string' && /^[0-9a-f]{64}$/.test(media.id)) shtoot.media = { id: media.id };
     if (typeof sig === 'string') shtoot.sig = sig;
     if (typeof reaction === 'string') shtoot.reaction = reaction;
     if (typeof ref === 'string') shtoot.ref = ref;
+    if (typeof game === 'string') shtoot.game = game;
     shtoots.push(shtoot);
     eventBus.emit(SHTOOT_ADDED, shtoot);
     return;

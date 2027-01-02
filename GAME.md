@@ -5,8 +5,9 @@ and has to reach the shelter before it lands, or the turret and shoot it down. R
 
 ## How a game goes
 
-1. Either member taps 🚀 in a 1:1 space. The other gets a push ("Danny wants to play 🚀") and, in the space, a bar:
-   "Danny wants to play — Join".
+1. Either member taps 🚀 (in the compose box, left of the camera) in a 1:1 space. A system shtoot appears in the space,
+   "Danny started a game 🚀", with Join for the other member (pushed to them like any shtoot) and Cancel for the one
+   who started it, while it waits.
 2. When both have joined, both see the same screen: a street from the side, a shelter, a turret, the defender on the
    street, and the launcher off the left edge.
 3. **The attacker** swipes up and to the right from the launcher: the swipe's direction is the launch angle, its length
@@ -51,6 +52,9 @@ ends after 10 minutes without a move), one partition on all three nodes like `sh
 (`create-games-topic` in `partzoof/cluster.yml`). irun stamps each with its time, `at` (ms, the server's clock;
 both sites' clocks are NTP-synced).
 
+A game's start and its result are also **system shtoots** in the space (see "System shtoots" below): `shtoot-said`
+events in `shtootapp-events`, made by irun.
+
 | Key | Value | Sent when |
 |---|---|---|
 | `game-joined` | `{ game, space, email, at }` | A member taps 🚀 (a new `game` ID) or Join (the existing one) |
@@ -82,35 +86,50 @@ A small service, like kis: **irun** (Hebrew: event), at `irun.shtoot.net` and `i
 sites.
 
 - **One WebSocket per app,** `wss://irun[2].shtoot.net/ws`, with the session token as the first message.
-- **In:** `join`, `launch`, `run`, `fire`, `leave` messages. irun checks the session (boris's keys, as everywhere) and that the
+- **In:** `join`, `launch`, `run`, `fire`, `leave` and `result` messages. irun checks the session (boris's keys, as everywhere) and that the
   sender is one of the two members of the space the game is in (a 1:1 space: exactly two different members), checks
-  the fields' types, stamps `at` and produces the event. It doesn't apply the game's rules.
+  the fields' types, stamps `at` and produces the event. It doesn't apply the game's rules. A `join` that starts a game
+  also makes its start shtoot; a `result` (`won`, `lost`: whole numbers, `won` the larger) makes the result shtoot,
+  once per game.
 - **Out:** every `game-*` event of the games in the user's 1:1 spaces, as irun consumes them. On connecting, the
   events of the user's games that haven't ended, so an app that reconnects (or switches site) mid-game catches up;
   and the server's time, so the app can place `at` on its own clock.
 - **State:** the events of games that haven't ended, in memory, read from `shtootapp-games` at boot, and boris's
-  signing keys from `shtootapp-events`. Nothing else.
+  signing keys from `shtootapp-events`; and, per game, whether its result was said (lost on a restart). Nothing else.
 
-## meitar
+## System shtoots
 
-- On a `game-joined` that starts a game (a new `game` ID), a push to the other member: `type: 'game'`, with `game`,
-  `space` and `senderID`. Android shows "wants to play 🚀" and opens the space. The web, which gets no pushes,
-  shows the same notification from irun's event while the page is open, unless that space is on screen (the bar
-  asks); tapping it brings the page forward, as for messages.
-- A game is pushed once, and not at all if it's more than a minute old by the time meitar reads it.
+A game's start and result, as shtoots in its space, kept in the history like any:
+
+| Text | From | Made when |
+|---|---|---|
+| `started a game 🚀` | the member who started it | irun takes the `join` that starts the game |
+| `won 3–1 🏆` | the winner | the winner's app sees the game over and sends `result`, once; irun says it once per game |
+
+- **A `shtoot-said` event** in `shtootapp-events`, as ozen's own, with one more field, `game`: the game's ID. ozen
+  keeps it and serves it (`game` on `Shtoot`); `createShtoot` has no `game`, so people can't make one.
+- **Not encrypted or signed:** irun makes them. So the app shows a shtoot as a system line (centred, "You" or the
+  sender's name, then the text) only with a `game` and exactly one of these texts; anything else with a `game` is an
+  ordinary unsigned, unencrypted shtoot, with its ⚠️. A server can't put words of its own in a system line.
+- **Join and Cancel** on the start line come from the game's state in irun while it waits for the second member.
+- **Pushed by meitar** like any shtoot, to the other member: "Danny: started a game 🚀", "Danny: won 3–1 🏆". The web
+  shows the same notification while the page is open.
+- **The result is the winner's app's word:** irun doesn't apply the rules (see "What this isn't"). If both sites' iruns
+  heard it, or irun restarted between two, it could be said twice.
 
 ## The app
 
-- **🚀** in the header of a 1:1 space. Tapping it starts a game (or joins the one waiting).
-- **The bar** above the messages while the other member is waiting: "Danny wants to play — Join", and for the one who
-  invited, "Waiting for Danny… — Cancel".
+- **🚀** in the compose box of a 1:1 space, left of the camera. Tapping it starts a game, or joins the one the other
+  member started (not a second one while ours waits).
+- **Join and Cancel** on the game's start line in the messages (see "System shtoots").
 - **The game screen:** a full-screen canvas over the space, in portrait. The score and whose turn it is at the top,
   Leave in the corner. Drawn simply: ground, the shelter and the turret, a figure, the missile and its trail, the
   shots, a flash on impact (in the air for a shot-down missile).
 - **Sound:** dramatic music made with Web Audio (no sound files), from the launch to the end of the round: D minor at
   140 bpm, a driving bass under brass chords and timpani, the drums doubling and strings joining in the last 4 s. The
   phone vibrates on impact.
-- **After a game,** a line in the space's bar: "You won 3–1" (not a shtoot: the game isn't kept in the history).
+- **After a game,** its result line in the messages: "You won 3–1 🏆" (see "System shtoots"). Each player keeps the
+  final screen until they tap Close.
 
 ## What this isn't
 
@@ -186,7 +205,7 @@ sites.
 - **No referee:** the result follows from the events by the same rules everywhere.
 - **The defender hears the music and sees the arc,** so they can judge where it will land.
 - **First to 3,** roles swapping every round.
-- **An invite push** through meitar.
+- **An invite push** through meitar: since 2027-01-02, the start shtoot's push.
 - **One shelter and a turret** (2027-01-02), instead of two shelters: the defender's choice is to hide or to fight.
   Both phones need the new app: an old one knows no `game-fired` and sees two shelters.
 - **A wall before the launcher** (2027-01-02): flat shots, which gave the least time, blow up on it, the defender's
@@ -194,3 +213,6 @@ sites.
 - **Music instead of the siren** (2027-01-02), made in the page like the siren was.
 - **Sheltering is a tie** (2027-01-02): the defender scores only by fighting (the turret) or by the attacker's
   mistake (the wall). Both phones need the new app.
+- **System shtoots for the start and the result** (2027-01-02), instead of a bar above the messages: they stay in the
+  space's history, on every device, and are pushed like messages, so meitar's own game push and Android's
+  `type: 'game'` went. 🚀 moved into the compose box. Only these two go in the messages, not the moves.

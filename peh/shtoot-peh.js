@@ -31,6 +31,8 @@ const SITE_CHECK_EVERY = 15_000;
 const REACTIONS = ['❤️', '😂', '👍', '😮', '😢', '🙏'];
 // How long a touch is held to reply, and how long after it a click or contextmenu belongs to it.
 const HOLD_MS = 500, AFTER_HOLD_MS = 800;
+// A missile game's system shtoot (see GAME.md): irun's, with the game's ID and one of its two texts.
+const isGameNote = (s) => typeof s.game === 'string' && (s.text === 'started a game 🚀' || /^won \d+–\d+ 🏆$/.test(s.text));
 
 const envelopeOf = (text) => {
   try {
@@ -76,6 +78,9 @@ class ShtootPeh extends HTMLElement {
         .shtoots { flex: 1; overflow-y: auto; margin-bottom: 10px; padding: 6px; font-family: sans-serif; }
         .shtoot { border: 1px solid light-dark(#eee, #333); padding: 4px 6px; border-radius: 4px; margin-bottom: 4px; background: light-dark(white, #1e1e1e); overflow-wrap: anywhere; }
         .shtoot.mine { background: light-dark(#e3f2fd, #1e3a5f); }
+        /* A game's system shtoot (see GAME.md): a line of its own, not a message from either member. */
+        .shtoot.system { border: none; background: none; text-align: center; color: light-dark(#555, #aaa); font-size: 0.9em; }
+        .shtoot.system .game-action { margin: 4px 0 0; padding: 3px 14px; border-radius: 14px; font-size: 0.95em; }
         .shtoot a { color: light-dark(#0066cc, #6ab0ff); text-decoration: none; }
         .shtoot a:hover { text-decoration: underline; }
         textarea { width: 100%; min-height: 2.5em; font-family: inherit; margin-bottom: 0.5em; box-sizing: border-box; }
@@ -162,6 +167,7 @@ class ShtootPeh extends HTMLElement {
         .composer button:hover, .composer button:active { background: light-dark(#f0f0f0, #2a2a2a); }
         .composer .attach { flex: none; display: flex; color: light-dark(#0066cc, #6ab0ff); }
         .composer .attach[hidden] { display: none; }
+        .composer .play { font-size: 20px; line-height: 22px; }
         .preview { position: relative; align-self: flex-start; }
         .preview[hidden] { display: none; }
         .preview img { display: block; max-height: 80px; max-width: 120px; border-radius: 4px; }
@@ -255,6 +261,7 @@ class ShtootPeh extends HTMLElement {
         </div>
         <div class="compose-row">
           <textarea dir="auto" placeholder="Say a Shtoot..."></textarea>
+          <button class="attach play" aria-label="Play the missile game" title="Play the missile game" hidden>🚀</button>
           <button class="attach camera" aria-label="Take photo" title="Take photo" hidden>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
           </button>
@@ -307,7 +314,13 @@ class ShtootPeh extends HTMLElement {
       this.shtoots.filter(s => s._deferred && this._inSpace(s)).forEach(s => this._prepare(s));
       this._scheduleRender();
       this._checkKeyChanges();
+      this._showPlay();
     });
+    // A game started, ended or irun came or went: the Join and Cancel on games' system shtoots change.
+    window.addEventListener('shtoot-game', () => this._scheduleRender());
+    this.playBtn = this.shadowRoot.querySelector('button.play');
+    this.playBtn.onclick = () => document.querySelector('shtoot-game')?.play?.();
+    this._showPlay();
     this.textarea = this.shadowRoot.querySelector('textarea');
     this.listEl = this.shadowRoot.querySelector('.shtoots');
     this.loadingEl = this.shadowRoot.querySelector('.loading');
@@ -340,6 +353,8 @@ class ShtootPeh extends HTMLElement {
     viewer.onclick = () => { viewer.hidden = true; };
     this._setUpReactions();
     this.listEl.addEventListener('click', (e) => {
+      const action = e.target.closest('.game-action');
+      if (action) return document.querySelector('shtoot-game')?.act?.(action.dataset.game);
       if (Date.now() - this._heldAt < AFTER_HOLD_MS) return; // the end of a hold
       const chip = e.target.closest('.chip');
       if (chip) return this._react(chip.closest('.shtoot').dataset.id, chip.dataset.emoji);
@@ -511,8 +526,19 @@ class ShtootPeh extends HTMLElement {
     const toBottom = scrollHeight - scrollTop - clientHeight < 40 || this._renderedSpace !== this.space || this._sentSince;
     this._renderedSpace = this.space;
     this._sentSince = false;
+    const game = document.querySelector('shtoot-game');
     this.listEl.innerHTML = filtered.map(s => {
       const mine = s.userID === this.userID;
+      // Not encrypted or signed, and made by irun: so only these two texts, never what else a server might put there.
+      if (isGameNote(s)) {
+        const action = game?.actionFor?.(s.game);
+        return `<div class="shtoot system" data-id="${this._escapeHtml(s.ID)}">
+          <div>${mine ? 'You' : this._escapeHtml(s.userID.split('@')[0])} ${this._escapeHtml(s.text)}</div>
+          ${action ? `<button class="game-action" data-game="${this._escapeHtml(s.game)}">${action}</button>` : ''}
+          ${this._chips(reactions.get(s.ID))}
+          <div class="meta">${new Date(Number(s.timestamp)).toLocaleString()}</div>
+        </div>`;
+      }
       // The sender is only news in a group: in 1:1 it's whoever isn't you.
       const sender = !mine && !oneToOne ? `${this._escapeHtml(s.userID)} @ ` : '';
       if (s._emoji === undefined) s._emoji = s._unreadable ? '' : emojiFor(s.text);
@@ -868,7 +894,7 @@ class ShtootPeh extends HTMLElement {
             id: '1',
             type: 'subscribe',
             payload: {
-              query: `subscription($after: ID) { shtootAdded(after: $after) { ID userID text timestamp space media { id } sig reaction ref } }`,
+              query: `subscription($after: ID) { shtootAdded(after: $after) { ID userID text timestamp space media { id } sig reaction ref game } }`,
               variables: { after: this.shtoots.at(-1)?.ID ?? null },
             }
           }));
@@ -1463,6 +1489,12 @@ class ShtootPeh extends HTMLElement {
       btn.disabled = false;
       btn.textContent = 'Import';
     }
+  }
+
+  // 🚀 in a space of you and one other (not notes to yourself).
+  _showPlay() {
+    const members = new Set((this.space || '').split(',').map(m => m.trim()).filter(Boolean));
+    this.playBtn.hidden = !(members.size === 2 && members.has(this.userID));
   }
 
   // You and one other, or you alone (notes to yourself, encrypted to your own key).

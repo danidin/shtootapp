@@ -1,6 +1,7 @@
 // irun: the game service (see GAME.md). Takes the players' moves over a WebSocket, writes each to Partzoof as a game-*
 // event in a topic of its own, and streams the events of their games back to both players. It doesn't apply the
-// game's rules: every app works out the result from the events. All state comes from Partzoof events, like every
+// game's rules: every app works out the result from the events. It also says a game's start and result in the space,
+// as system shtoots (shtoot-said events with the game's ID). All state comes from Partzoof events, like every
 // service's.
 import express from 'express';
 import { createServer } from 'http';
@@ -10,7 +11,7 @@ import confluentKafka from '@confluentinc/kafka-javascript';
 import { addSigningKey, verifySession } from './auth.js';
 
 const PORT = Number(process.env.IRUN_PORT || 4500);
-const topic = 'shtootapp-events'; // boris's signing keys
+const topic = 'shtootapp-events'; // boris's signing keys, and where the system shtoots go
 const GAMES_TOPIC = 'shtootapp-games'; // the moves, kept for a day (see GAME.md)
 
 const { Kafka } = confluentKafka.KafkaJS;
@@ -31,6 +32,7 @@ interface Game {
   members: string[];
   events: GameEvent[];
   lastAt: number;
+  said?: boolean; // its result, as a system shtoot (once per game, on this irun)
 }
 // The games that haven't ended, by ID, with their events in Partzoof order.
 const games = new Map<string, Game>();
@@ -46,6 +48,7 @@ const isId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{16
 const isRound = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 1 && (v as number) <= 100;
 const isNumber = (v: unknown, min: number, max: number): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
+const isScore = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0 && (v as number) <= 100;
 
 // Connected players, with their emails once signed in.
 const sockets = new Map<WebSocket, string | null>();
@@ -147,6 +150,11 @@ const start = async () => {
 
   const produce = (key: string, value: object) =>
     producer.send({ topic: GAMES_TOPIC, messages: [{ key, value: JSON.stringify(value) }] });
+  // A system shtoot in the game's space, from the member it's about: ozen keeps it like any shtoot, and meitar pushes
+  // it to the other member. The apps show only these two texts as system lines (see GAME.md).
+  const say = (game: string, space: string, email: string, text: string) =>
+    producer.send({ topic, messages: [{ key: 'shtoot-said', value: JSON.stringify(
+      { ID: randomBytes(8).toString('hex'), userID: email, text, space, game }) }] });
 
   const app = express();
   app.get('/health', (_req, res) => {
@@ -211,7 +219,9 @@ const start = async () => {
           if (msg.game == null) {
             const members = membersOf(msg.space);
             if (!members?.includes(email)) return refuse();
-            await produce('game-joined', { game: randomBytes(8).toString('hex'), space: members.join(','), email, at: now });
+            const game = randomBytes(8).toString('hex');
+            await produce('game-joined', { game, space: members.join(','), email, at: now });
+            await say(game, members.join(','), email, 'started a game 🚀');
             return;
           }
           const game = isId(msg.game) ? games.get(msg.game) : undefined;
@@ -227,6 +237,12 @@ const start = async () => {
           await produce('game-ran', { game: msg.game, round: msg.round, email, x: msg.x, at: now });
         } else if (msg.type === 'fire' && isRound(msg.round) && isNumber(msg.angle, 0, 180)) {
           await produce('game-fired', { game: msg.game, round: msg.round, email, angle: msg.angle, at: now });
+        } else if (msg.type === 'result' && isScore(msg.won) && isScore(msg.lost) && msg.won > msg.lost) {
+          // The winner's app says the result: irun doesn't apply the rules, so it takes its word (see GAME.md).
+          if (!game.said) {
+            game.said = true;
+            await say(msg.game, game.space, email, `won ${msg.won}–${msg.lost} 🏆`);
+          }
         } else if (msg.type === 'leave') {
           await produce('game-left', { game: msg.game, email, at: now });
         } else {

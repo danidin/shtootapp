@@ -20,6 +20,8 @@ export const typeDefs = gql`
     # (see REACTIONS.md). Neither is encrypted or signed.
     reaction: String
     ref: ID
+    # A system shtoot about a missile game: made by irun, not through createShtoot (see GAME.md).
+    game: ID
   }
 
   # A photo stored in ayin (see MEDIA.md). id is the SHA-256 of the stored file.

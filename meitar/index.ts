@@ -1,5 +1,5 @@
 // meitar: the notifications service. Consumes Partzoof events and sends FCM push notifications (shtoots, reactions and
-// game invites), and takes the app's FCM token registrations (see FCM.md).
+// games' system shtoots), and takes the app's FCM token registrations (see FCM.md).
 import express from 'express';
 import confluentKafka from '@confluentinc/kafka-javascript';
 import { initFcm, isFcmReady, sendToTokens } from './fcm.js';
@@ -55,14 +55,6 @@ interface Shtoot {
 // Who sent each shtoot, by ID, read by the token reader: a reaction is pushed to the sender of the shtoot it's for.
 const senders = new Map<string, string>();
 
-// The game's moves are in a topic of their own (see GAME.md).
-const GAMES_TOPIC = 'shtootapp-games';
-// The offset of the game-joined event that started each game, read by the token reader: only that one sends the
-// invite.
-const gameStarts = new Map<string, number>();
-// An invite more than this old when meitar reads it isn't pushed: the game has likely been given up on.
-const MAX_INVITE_AGE = 60 * 1000;
-
 // FCM refuses data over 4096 bytes as an invalid argument, which sendToTokens takes
 // for a dead token and removes. So a payload that would go over is left out (with
 // room to spare), and the app says "New message" (or "📷 Photo") instead. Encrypted
@@ -103,18 +95,6 @@ const pushShtoot = async (shtoot: Shtoot) => {
   }
 };
 
-// "Danny wants to play 🚀" to the other member of the 1:1 space a game was started in.
-const pushGame = async (value: any) => {
-  if (!isFcmReady() || typeof value?.space !== 'string' || typeof value?.email !== 'string') return;
-  const members: string[] = value.space.split(',').map((m: string) => m.trim()).filter(Boolean);
-  for (const recipient of members.filter(m => m !== value.email)) {
-    const tokens = Array.from(fcmTokens.get(recipient) || []);
-    if (tokens.length === 0) continue;
-    await sendPush(recipient, tokens,
-      { type: 'game', game: String(value.game), senderID: value.email, space: value.space, targetUser: recipient });
-  }
-};
-
 const sendPush = async (recipient: string, tokens: string[], data: Record<string, string>) => {
   const result = await sendToTokens(tokens, data);
   // Applied when the event comes back from Partzoof, like every other change.
@@ -127,8 +107,7 @@ const sendPush = async (recipient: string, tokens: string[], data: Record<string
 };
 
 // A meitar on each site (see CLUSTER.md), so two jobs:
-// - Tokens: every meitar reads the whole topic on boot (and the games topic, for invites), with a group of its own,
-//   and keeps every token.
+// - Tokens: every meitar reads the whole topic on boot, with a group of its own, and keeps every token.
 // - Pushes: one consumer group shared by all meitars, so with one partition Kafka gives the shtoots to one meitar at a
 //   time, and to another when it leaves or stops answering. Pushes resume from the group's committed offset, so a
 //   handover skips nothing (at worst a push goes out twice). A brand-new group starts at the end.
@@ -137,8 +116,7 @@ const PUSH_GROUP = 'meitar-push';
 const MAX_PUSH_AGE = 60 * 60 * 1000;
 
 // How far the token reader has got in each topic: every event before this offset is applied. A shtoot is pushed only
-// once the tokens registered before it are known (and the senders of every shtoot up to there), an invite once the
-// game's first join is.
+// once the tokens registered before it are known (and the senders of every shtoot up to there).
 const readAt = new Map<string, number>();
 let waiting: (() => void)[] = [];
 const readMoved = () => {
@@ -172,7 +150,7 @@ const start = async () => {
 
   const tokenReader = kafka.consumer({ kafkaJS: { groupId: `meitar-${Math.random()}`, fromBeginning: true } });
   await tokenReader.connect();
-  await tokenReader.subscribe({ topics: [topic, GAMES_TOPIC] });
+  await tokenReader.subscribe({ topics: [topic] });
   await tokenReader.run({
     eachMessage: async ({ topic: from, message }) => {
       const key = message.key?.toString();
@@ -184,10 +162,6 @@ const start = async () => {
       } else if (key === 'shtoot-said') {
         const value = valueStr && parse(key, valueStr);
         if (typeof value?.ID === 'string' && typeof value?.userID === 'string') senders.set(value.ID, value.userID);
-      } else if (from === GAMES_TOPIC && key === 'game-joined') {
-        const value = valueStr && parse(key, valueStr);
-        const game = value?.game;
-        if (typeof game === 'string' && !gameStarts.has(game)) gameStarts.set(game, Number(message.offset));
       } else if (key === 'signing-key-published') {
         const value = valueStr && parse(key, valueStr);
         if (value?.kid && value?.publicKey) addSigningKey(value.kid, value.publicKey);
@@ -201,7 +175,7 @@ const start = async () => {
   // be pushed again by the one that takes over.
   const pusher = kafka.consumer({ kafkaJS: { groupId: PUSH_GROUP, fromBeginning: false, autoCommit: false } });
   await pusher.connect();
-  await pusher.subscribe({ topics: [topic, GAMES_TOPIC] });
+  await pusher.subscribe({ topics: [topic] });
   await pusher.run({
     eachMessage: async ({ topic: from, partition, message }) => {
       const shtoot = from === topic && message.key?.toString() === 'shtoot-said' && message.value
@@ -210,14 +184,6 @@ const start = async () => {
       if (shtoot) {
         await readPast(topic, Number(message.offset));
         await pushShtoot(shtoot).catch(err => console.error('[meitar] FCM push failed:', err));
-      }
-      const invite = from === GAMES_TOPIC && message.key?.toString() === 'game-joined' && message.value &&
-        Date.now() - Number(message.timestamp) <= MAX_INVITE_AGE && parse('game-joined', message.value.toString());
-      if (invite) {
-        await readPast(GAMES_TOPIC, Number(message.offset));
-        if (gameStarts.get(invite.game) === Number(message.offset)) {
-          await pushGame(invite).catch(err => console.error('[meitar] FCM push failed:', err));
-        }
       }
       await pusher.commitOffsets([{ topic: from, partition, offset: String(Number(message.offset) + 1) }]);
     },

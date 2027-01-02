@@ -19,6 +19,8 @@ export interface Shtoot {
   // answers (see REACTIONS.md). Neither is encrypted or signed.
   reaction?: string;
   ref?: string;
+  // A system shtoot about a missile game, with the game's ID: irun makes these, createShtoot can't (see GAME.md).
+  game?: string;
 }
 
 export interface Service {
